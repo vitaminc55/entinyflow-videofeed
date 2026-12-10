@@ -1,0 +1,7 @@
+node_modules/
+dist/
+dex/build/
+dex/classpath.txt
+dex/kotlinc.args
+dex/sources.txt
+*.log

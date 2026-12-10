@@ -1,0 +1,18 @@
+{
+  "name": "entinyflow-videofeed",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dex": "bash dex/build.sh",
+    "build": "pnpm exec inu build",
+    "dev": "pnpm dex && pnpm exec inu dev --app com.entinyflow.app",
+    "push": "pnpm exec inu push --app com.entinyflow.app",
+    "check": "pnpm exec inu check"
+  },
+  "devDependencies": {
+    "@inugram/cli": "latest",
+    "@inugram/plugin-types": "latest",
+    "typescript": "^5.6.0"
+  }
+}
