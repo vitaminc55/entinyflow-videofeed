@@ -4,28 +4,59 @@ import android.content.Context
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
 import android.view.View
+import android.view.WindowManager
 import android.widget.EditText
 import app.entinyflow.videofeed.FeedIds
+import app.entinyflow.videofeed.J
 import org.telegram.messenger.LocaleController
 import org.telegram.messenger.R
+import org.telegram.ui.ActionBar.ActionBar
 import org.telegram.ui.ActionBar.ActionBarMenuItem
 import org.telegram.ui.ActionBar.Theme
 import org.telegram.ui.Cells.TextCell
+import org.telegram.ui.Components.RecyclerListView
 import org.telegram.ui.Components.UItem
 import org.telegram.ui.Components.UniversalFragment
+import org.telegram.utils.glass.BaseFragmentSimpleGlass
 import java.util.Locale
 
-// entiny: minimal settings page base for the plugin, replaces the fork's SettingsPageActivity
+// entiny: minimal settings page base for the plugin, mirrors the fork's SettingsPageActivity chrome
 abstract class FeedSettingsPage : UniversalFragment() {
+
+    @Suppress("OVERRIDE_DEPRECATION")
+    override fun isSupportEdgeToEdge(): Boolean = true
+
+    override fun getListViewForSimpleGlass(): RecyclerListView? = listView
 
     override fun useSimpleActionBar(): Boolean = true
 
     override fun createView(context: Context): View {
+        parentActivity?.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        setHasOwnBackground(true)
         return super.createView(context).also {
             listView.setSections()
             listView.setSectionsDrawBackground(true)
             listView.clipToPadding = false
+            listView.setOnItemClickListener { view, position, x, y ->
+                val item = listView.adapter.getItem(position) ?: return@setOnItemClickListener
+                onClick(item, view, position, x, y)
+                listView.adapter.update(true)
+            }
         }
+    }
+
+    override fun onInsets(left: Int, top: Int, right: Int, bottom: Int) {
+        updateListPadding()
+    }
+
+    private fun updateListPadding() {
+        BaseFragmentSimpleGlass.setListViewParams(
+            listView ?: return,
+            mSystemInsets.top,
+            mSystemInsets.bottom,
+            ActionBar.getCurrentActionBarHeight(),
+            0,
+        )
     }
 
     protected fun mkSubPageButton(id: Int, text: CharSequence, value: CharSequence?): UItem {
@@ -64,7 +95,7 @@ abstract class FeedSettingsPage : UniversalFragment() {
 
             override fun onTextChanged(editText: EditText) {
                 val text = editText.text.toString()
-                onQuery((if (trim) text.trim() else text).lowercase(locale))
+                onQuery(J.lower(if (trim) text.trim() else text, locale))
             }
         })
         return item

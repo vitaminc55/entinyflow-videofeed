@@ -7,6 +7,7 @@ export const manifest = {
   description: {
     en: 'A TikTok-style vertical video feed built from the videos in your groups and channels',
     uk: 'Стрічка відео у стилі TikTok з відео ваших груп і каналів',
+    zh: '从群组和频道视频构建的 TikTok 风格竖屏视频流',
   },
   grants: ['account.read', 'unsafe.jvm'],
 } satisfies inu.Manifest
@@ -19,12 +20,22 @@ function ensureDex(): void {
   dexLoaded = true
 }
 
+function feedLabel(ctx: inu.ActionContext): string {
+  let base = 'Video feed'
+  try {
+    const iso = String(inu.jvm.cls('org.telegram.messenger.LocaleController').callStatic('getLocaleStringIso639') ?? '')
+    if (iso === 'uk') base = 'Стрічка відео'
+    else if (iso.startsWith('zh')) base = '视频流'
+  } catch {
+    // locale lookup is best-effort
+  }
+  return ctx.account.isCurrent() ? base : `${base} (${ctx.account.userId})`
+}
+
 inu.registerGlobalAction({
   id: 'videofeed.open',
-  text: (ctx) => (ctx.account.isCurrent() ? 'Video feed' : `Video feed (${ctx.account.userId})`),
-  icon: inu.icons.svg(
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>',
-  ),
+  text: (ctx) => feedLabel(ctx),
+  icon: inu.android.resourceIcon('msg_video'),
   callback: (ctx) => {
     try {
       ensureDex()

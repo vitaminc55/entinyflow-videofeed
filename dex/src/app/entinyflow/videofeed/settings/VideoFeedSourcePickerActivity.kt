@@ -3,6 +3,7 @@ package app.entinyflow.videofeed.settings
 import android.content.Context
 import android.view.View
 import app.entinyflow.videofeed.helpers.VideoFeedConfig
+import app.entinyflow.videofeed.J
 import app.entinyflow.videofeed.helpers.VideoFeedEngine
 import org.telegram.messenger.DialogObject
 import org.telegram.messenger.LocaleController
@@ -80,7 +81,7 @@ class VideoFeedSourcePickerActivity : FeedSettingsPage() {
             chats.add(chat)
             allIds.add(dialog.id)
         }
-        chats.sortBy { it.title?.lowercase(Locale.ROOT) ?: "" }
+        chats.sortBy { it.title?.let { t -> J.lower(t, Locale.ROOT) } ?: "" }
         listView?.adapter?.update(true)
     }
 
@@ -112,7 +113,7 @@ class VideoFeedSourcePickerActivity : FeedSettingsPage() {
         val q = query
         var shown = 0
         for (chat in chats) {
-            if (!q.isNullOrEmpty() && chat.title?.lowercase(Locale.ROOT)?.contains(q) != true) continue
+            if (!q.isNullOrEmpty() && chat.title?.let { J.lower(it, Locale.ROOT) }?.contains(q) != true) continue
             val dialogId = -chat.id.toLong()
             items.add(UItem.asUserCheckbox((CHAT_BASE - chat.id).toInt(), chat).setChecked(isChecked(dialogId)))
             shown++

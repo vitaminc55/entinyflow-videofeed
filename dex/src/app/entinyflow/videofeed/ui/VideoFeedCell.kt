@@ -21,6 +21,7 @@ import android.widget.TextView
 import androidx.core.graphics.ColorUtils
 import androidx.media3.common.C
 import app.entinyflow.videofeed.FeedBookmarks
+import app.entinyflow.videofeed.J
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.DialogObject
 import org.telegram.messenger.FileLoader
@@ -862,8 +863,8 @@ class VideoFeedCell(
         val h = total / 3600
         val m = (total % 3600) / 60
         val s = total % 60
-        return if (h > 0) String.format(Locale.US, "%d:%02d:%02d", h, m, s)
-        else String.format(Locale.US, "%d:%02d", m, s)
+        return if (h > 0) J.fmt(Locale.US, "%d:%02d:%02d", h, m, s)
+        else J.fmt(Locale.US, "%d:%02d", m, s)
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {

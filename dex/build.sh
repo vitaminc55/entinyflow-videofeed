@@ -17,7 +17,7 @@ COROUTINES=$(find "$M2/org.jetbrains.kotlinx/kotlinx-coroutines-core-jvm" -name 
 ANNOTATIONS=$(find "$M2/org.jetbrains/annotations" -name 'annotations-23.0.0.jar' | head -1 | tr '/' '\\')
 COMPILER_CP="$KOTLINC_JAR;$STDLIB;$REFLECT;$SCRIPT_RT;$DAEMON;$COROUTINES;$ANNOTATIONS"
 
-rm -rf build/classes && mkdir -p build/classes
+rm -rf build/classes build/javacls && mkdir -p build/classes build/javacls
 find src -name '*.kt' | sort > sources.txt
 
 CP=$(cat classpath.txt)
@@ -25,25 +25,42 @@ CP=$(cat classpath.txt)
   echo "-no-stdlib"
   echo "-no-reflect"
   echo "-jvm-target 11"
+  echo "-Xno-param-assertions"
+  echo "-Xno-receiver-assertions"
+  echo "-Xno-call-assertions"
+  echo "-Xno-unified-null-checks"
   echo "-classpath"
-  echo "\"$CP\""
+  echo "\"$CP;build/javacls\""
   echo "-d"
   echo "build/classes"
   cat sources.txt
 } > kotlinc.args
 
+echo "== javac (stdlib shims) =="
+python - <<'PYEOF'
+cp = open('classpath.txt').read().strip()
+with open('javac.args', 'w') as f:
+    f.write('-cp\n"%s;D:/Android/Sdk/platforms/android-36/android.jar"\n-d\nbuild/javacls\n' % cp)
+    import glob
+    for p in glob.glob('src-java/**/*.java', recursive=True):
+        f.write('"%s"\n' % p.replace('\\', '/'))
+PYEOF
+javac --release 8 @javac.args
+
 echo "== kotlinc =="
 java -cp "$COMPILER_CP" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler @kotlinc.args
+
+cp -r build/javacls/* build/classes/
 
 echo "== jar =="
 cd build/classes && jar cf ../feed-classes.jar . && cd ../..
 
 echo "== d8 =="
 mkdir -p build/feed
-"/d/Android/Sdk/build-tools/36.0.0/d8.bat" --release --min-api 23 \
+"/d/Android/Sdk/build-tools/36.0.0/d8.bat" --release --min-api 26 \
   --lib "D:/Android/Sdk/platforms/android-36/android.jar" \
   --output build/feed \
-  build/feed-classes.jar
+  build/feed-classes.jar vendor/*.dex
 
 mkdir -p ../src/assets
 cp build/feed/classes.dex ../src/assets/feed.dex
