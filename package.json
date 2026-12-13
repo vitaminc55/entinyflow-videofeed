@@ -7,7 +7,9 @@
     "dex": "bash dex/build.sh",
     "build": "pnpm exec inu build",
     "dev": "pnpm dex && pnpm exec inu dev --app com.entinyflow.app",
+    "dev-stock": "pnpm dex && pnpm exec inu dev --app ua.entaytion.entinygram",
     "push": "pnpm exec inu push --app com.entinyflow.app",
+    "push-stock": "pnpm exec inu push --app ua.entaytion.entinygram",
     "check": "pnpm exec inu check"
   },
   "devDependencies": {

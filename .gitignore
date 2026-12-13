@@ -4,4 +4,7 @@ dex/build/
 dex/classpath.txt
 dex/kotlinc.args
 dex/sources.txt
+dex/javac.args
 *.log
+apk_x/
+eval_stock.js

@@ -1,67 +1,59 @@
 # entinyflow-videofeed
 
-A TikTok-style vertical video feed for [inugram](https://github.com/teidesu/inugram) / entinyFlow,
-delivered as an installable plugin — no app fork required.
+为 [inugram](https://github.com/teidesu/inugram) / entinyFlow 打造的 TikTok 风格竖屏视频流插件——无需修改 app 源码，直接安装即可使用。
 
-Videos are pulled from the local message database across the groups and channels you pick,
-shuffled, and dealt without in-session repeats. Filter by duration, file size, orientation and
-network; per-source selection; album thumbnail strip; stock-style player chrome.
+从你选择的群组和频道本地消息数据库中提取视频，随机打乱后无重复发牌。支持按时长、文件大小、方向和网络筛选；可单独选择视频源；支持相册缩略图条；播放器采用 stock 风格控件。
 
-## Layout
+## 目录结构
 
 ```
-src/videofeed/index.ts   plugin entry: manifest + global drawer action
-src/assets/feed.dex      compiled Kotlin feed code (built artifact, committed)
+src/videofeed/index.ts   插件入口：manifest + 全局抽屉菜单动作
+src/assets/feed.dex      编译后的 Kotlin feed 代码（构建产物，已提交）
 dex/src/app/entinyflow/videofeed/
-                        Kotlin sources (engine, cell, activity, settings pages)
-dex/build.sh            kotlinc -> jar -> d8 pipeline
-dex/gen-classpath.py    regenerates dex/classpath.txt for a local entinyFlow checkout
-inu.config.ts           @inugram/cli plugin config
+                        Kotlin 源码（engine、cell、activity、设置页）
+dex/build.sh            kotlinc -> jar -> d8 管线
+dex/gen-classpath.py    为本地 entinyFlow checkout 重新生成 dex/classpath.txt
+inu.config.ts           @inugram/cli 插件配置
 ```
 
-## How it works
+## 工作原理
 
-The plugin is a thin TypeScript shim. On first use it calls `inu.jvm.loadDex()` with the bundled
-`feed.dex`, then invokes `app.entinyflow.videofeed.FeedPlugin.open(account)` via
-`inu.jvm.cls(...).callStatic(...)`. The dex classloader is parented by the app classloader, so the
-Kotlin code links directly against `org.telegram.*` classes — the feed is the same code that ships
-inside the entinyFlow fork (`src/fork/{helpers,ui}/videofeed` upstream).
+插件是一个轻量 TypeScript shim。首次使用时调用 `inu.jvm.loadDex()` 加载捆绑的 `feed.dex`，然后通过 `inu.jvm.cls(...).callStatic(...)` 调用 `app.entinyflow.videofeed.FeedPlugin.open(account)`。dex 的 classloader 以 app classloader 为父级，因此 Kotlin 代码可直接链接 `org.telegram.*` 类——feed 使用的就是 entinyFlow fork 中内置的同一份代码（上游路径 `src/fork/{helpers,ui}/videofeed`）。
 
-Fork-only dependencies were replaced by small shims in the dex:
+fork 独有的依赖已替换为 dex 内的小型 shim：
 
-| fork dep | plugin shim |
+| fork 依赖 | 插件 shim |
 | --- | --- |
-| `InuPrefs` | `FeedPrefs` (same SharedPreferences API) |
+| `InuPrefs` | `FeedPrefs`（相同 SharedPreferences API） |
 | `InuUtils.generateId` | `FeedIds` |
-| `BookmarksHelper` + `inu_bookmarks` table | `FeedBookmarks` (plugin-private sqlite db) |
-| `R.string.Inu*` | `S` (en/uk strings resolved at runtime) |
-| `SettingsPageActivity` | `FeedSettingsPage` (minimal `UniversalFragment` base) |
+| `BookmarksHelper` + `inu_bookmarks` 表 | `FeedBookmarks`（插件私有 sqlite 数据库） |
+| `R.string.Inu*` | `S`（en/uk/zh 字符串运行时解析） |
+| `SettingsPageActivity` | `FeedSettingsPage`（精简版 `UniversalFragment` 基类） |
 
-## Requirements
+## 要求
 
-- inugram or entinyFlow with the plugin engine (Settings > Plugins)
-- grants: `account.read`, `unsafe.jvm` (dangerous — required to load the dex)
+- inugram 或 entinyFlow 且启用插件引擎（设置 > 插件）
+- 授权：`account.read`、`unsafe.jvm`（危险级——加载 dex 必需）
 
-## Develop
+## 开发
 
 ```bash
 pnpm install
 
-# rebuild feed.dex from Kotlin sources — needs a local entinyFlow checkout
-# with a built worktree and gradle cache; see dex/gen-classpath.py
+# 从 Kotlin 源码重新构建 feed.dex——需要本地 entinyFlow checkout
+# 且已构建 worktree 及 gradle 缓存；见 dex/gen-classpath.py
 pnpm dex
 
-pnpm build     # dist/videofeed.inu.js
-pnpm dev       # build dex + hot-reload to a running app (--app com.entinyflow.app)
-pnpm push      # one-shot install/update on device
-pnpm check     # manifest + typecheck
+pnpm build     # 生成 dist/videofeed.inu.js
+pnpm dev       # 构建 dex + 热重载到运行中的 app（--app com.entinyflow.app）
+pnpm push      # 一次性安装/更新到设备
+pnpm check     # manifest + 类型检查
 ```
 
-For stock inugram (`desu.inugram`) drop `--app com.entinyflow.app`.
+对于 stock inugram（`ua.entaytion.entinygram`），使用 `--app ua.entaytion.entinygram`。
 
-## Notes
+## 注意事项
 
-- `feed.dex` is committed so `inu build`/`push` work without the Kotlin toolchain; run `pnpm dex`
-  after editing `dex/src/**`.
-- The dex is compiled against entinyFlow's build outputs — stock inugram may lack fork-added
-  members the code touches; test before publishing for upstream.
+- `feed.dex` 已提交，因此 `inu build`/`push` 无需 Kotlin 工具链即可运行；编辑 `dex/src/**` 后请运行 `pnpm dex`
+- dex 针对 entinyFlow 的构建产物编译——stock inugram 可能缺少 fork 新增的成员，发布到上游前请先测试
+- 插件已针对 stock inugram 做兼容处理：禁用 Kotlin 参数/接收者/调用断言，添加 Java shim 补齐缺失的 stdlib 类，并 vendored PagerSnapHelper.dex
