@@ -250,7 +250,7 @@ class VideoFeedCell(
                 val p = videoPlayer ?: return
                 val dur = p.duration
                 if (dur > 0) {
-                    timeLabel.text = "${formatTime((dur * progress).toLong())} / ${formatTime(dur)}"
+                    setTimeText("${formatTime((dur * progress).toLong())} / ${formatTime(dur)}")
                 }
                 seekBarHost.invalidate()
             }
@@ -799,6 +799,12 @@ class VideoFeedCell(
         ticker = null
     }
 
+    private fun setTimeText(value: String) {
+        if (timeLabel.setText(value)) {
+            timeLabel.requestLayout()
+        }
+    }
+
     private fun updateSeekUi() {
         val p = videoPlayer ?: return
         val dur = p.duration
@@ -806,7 +812,7 @@ class VideoFeedCell(
         if (dur > 0) {
             seekBarHelper.setProgress(pos.toFloat() / dur)
             seekBarHelper.setBufferedProgress(p.bufferedPosition.toFloat() / dur)
-            timeLabel.text = "${formatTime(pos)} / ${formatTime(dur)}"
+            setTimeText("${formatTime(pos)} / ${formatTime(dur)}")
         }
         seekBarHost.invalidate()
     }
