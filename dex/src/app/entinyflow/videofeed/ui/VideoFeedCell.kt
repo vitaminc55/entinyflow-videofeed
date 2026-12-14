@@ -721,12 +721,36 @@ class VideoFeedCell(
                 ArrayList()
             }
             if (qualities.isNotEmpty()) {
-                player.preparePlayer(qualities, VideoPlayer.getSavedQuality(qualities, mo))
+                val selected = VideoPlayer.getSavedQuality(qualities, mo) ?: pickFeedQuality(qualities)
+                player.preparePlayer(qualities, selected)
                 return
             }
         } catch (_: Throwable) {
         }
         prepared = false
+    }
+
+    // feed plays on a phone screen: cap auto quality at ~720p so uncached videos start fast
+    private fun pickFeedQuality(qualities: ArrayList<VideoPlayer.Quality>): VideoPlayer.Quality? {
+        val usable = qualities.filter { it.uris.isNotEmpty() }
+        if (usable.size <= 1) return usable.firstOrNull()
+        val target = 1280L * 720
+        var best: VideoPlayer.Quality? = null
+        var bestPx = 0L
+        var smallest = usable[0]
+        var smallestPx = Long.MAX_VALUE
+        for (q in usable) {
+            val px = q.width.toLong() * q.height
+            if (px <= target && px > bestPx) {
+                best = q
+                bestPx = px
+            }
+            if (px < smallestPx) {
+                smallest = q
+                smallestPx = px
+            }
+        }
+        return best ?: smallest
     }
 
     private fun localFile(mo: MessageObject, doc: TLRPC.Document?): File? {
