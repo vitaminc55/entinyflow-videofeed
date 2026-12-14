@@ -113,6 +113,7 @@ class VideoFeedActivity : BaseFragment(), VideoFeedEngine.Listener, Notification
     override fun createView(context: Context): View {
         actionBar.setBackButtonImage(R.drawable.ic_ab_back)
         actionBar.setAllowOverlayTitle(true)
+        actionBar.setAddToContainer(false)
         actionBar.setTitle(S.VideoFeed)
         actionBar.setActionBarMenuOnItemClick(object : ActionBar.ActionBarMenuOnItemClick() {
             override fun onItemClick(id: Int) {
@@ -137,6 +138,9 @@ class VideoFeedActivity : BaseFragment(), VideoFeedEngine.Listener, Notification
         val root = FrameLayout(context)
         root.setBackgroundColor(android.graphics.Color.BLACK)
         fragmentView = root
+
+        // Add action bar to root layout so it floats above video
+        root.addView(actionBar, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, ActionBar.getCurrentActionBarHeight(), Gravity.TOP))
 
         val list = RecyclerListView(context)
         list.layoutManager = LinearLayoutManager(context, LinearLayoutManager.VERTICAL, false)
