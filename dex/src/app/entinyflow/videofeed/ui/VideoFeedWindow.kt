@@ -192,7 +192,6 @@ class VideoFeedWindow(
         alpha = 0f
         animate().alpha(1f).setDuration(180).start()
         active = this
-        lastDetached = null
 
         engine = VideoFeedEngine.getInstance(currentAccount)
         engine?.setListener(this)
@@ -207,7 +206,6 @@ class VideoFeedWindow(
         if (!isVisible || destroyed) return
         isVisible = false
         detachedForFragment = true
-        lastDetached = this
         actionBarAnimator?.cancel()
         val wm = activity.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         runCatching { wm.removeView(this) }
@@ -226,7 +224,6 @@ class VideoFeedWindow(
         isVisible = true
         detachedForFragment = false
         presentedFragment = null
-        lastDetached = null
         active = this
         alpha = 1f
         AndroidUtilities.cancelRunOnUIThread(reattachRunnable)
@@ -262,15 +259,16 @@ class VideoFeedWindow(
     }
 
     fun close(animated: Boolean) {
-        if (!isVisible || destroyed) return
+        if (destroyed || (!isVisible && !detachedForFragment)) return
+        val wasAttached = isVisible
         isVisible = false
         destroyed = true
         detachedForFragment = false
-        lastDetached = null
         if (active === this) active = null
         actionBarAnimator?.cancel()
+        AndroidUtilities.cancelRunOnUIThread(reattachRunnable)
         val wm = activity.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        if (animated) {
+        if (wasAttached && animated) {
             animate().alpha(0f).setDuration(150).withEndAction {
                 runCatching { wm.removeView(this@VideoFeedWindow) }
                 release()
@@ -503,7 +501,17 @@ class VideoFeedWindow(
             }
         }
 
-        override fun onPlaybackState(active: Boolean) {}
+        override fun onPlaybackState(active: Boolean) {
+            keepScreenOn = active || anyCellPlaying()
+        }
+
+        private fun anyCellPlaying(): Boolean {
+            val count = adapter?.itemCount ?: 0
+            for (i in 0 until count) {
+                if (findCell(i)?.isPlayerActive() == true) return true
+            }
+            return false
+        }
 
         override fun onControlsVisibilityChanged(visible: Boolean) {
             toggleActionBar(visible, true)
@@ -546,10 +554,6 @@ class VideoFeedWindow(
     companion object {
         private const val MENU_FILTER = 2
         private const val MENU_REFRESH = 3
-
-        @Volatile
-        var lastDetached: VideoFeedWindow? = null
-            private set
 
         @Volatile
         var active: VideoFeedWindow? = null

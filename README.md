@@ -10,7 +10,7 @@
 src/videofeed/index.ts   插件入口：manifest + 全局抽屉菜单动作
 src/assets/feed.dex      编译后的 Kotlin feed 代码（构建产物，已提交）
 dex/src/app/entinyflow/videofeed/
-                        Kotlin 源码（engine、cell、activity、设置页）
+                        Kotlin 源码（engine、cell、window、设置页）
 dex/build.sh            kotlinc -> jar -> d8 管线
 dex/gen-classpath.py    为本地 entinyFlow checkout 重新生成 dex/classpath.txt
 inu.config.ts           @inugram/cli 插件配置
