@@ -49,12 +49,14 @@ object VideoFeedPreloader {
                 }
             }
         }
-        // cancel preloads that are no longer adjacent
+        // cancel preloads that are no longer adjacent (never cancel the currently playing item,
+        // as FileLoader.cancelLoadFile would kill the active stream's FileLoadOperation)
+        val currentKey = items.getOrNull(centerIndex)?.let { docKey(it) } ?: ""
         val stale = ArrayList(active.keys)
         for (key in stale) {
             if (!wanted.containsKey(key)) {
                 val doc = active.remove(key)
-                if (doc != null) {
+                if (doc != null && key != currentKey) {
                     try {
                         loader.cancelLoadFile(doc)
                     } catch (_: Throwable) {

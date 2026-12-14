@@ -25,6 +25,8 @@ import app.entinyflow.videofeed.J
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.DialogObject
 import org.telegram.messenger.FileLoader
+import org.telegram.messenger.FileLog
+import org.telegram.messenger.FileStreamLoadOperation
 import org.telegram.messenger.ImageLocation
 import org.telegram.messenger.MessageObject
 import org.telegram.messenger.R
@@ -678,6 +680,7 @@ class VideoFeedCell(
             }
 
             override fun onError(p: VideoPlayer, e: Exception) {
+                FileLog.e("VideoFeedCell playback error", e)
                 AndroidUtilities.runOnUIThread {
                     buffering.visibility = View.GONE
                     thumbView.visibility = View.VISIBLE
@@ -729,10 +732,11 @@ class VideoFeedCell(
             }
         }
         try {
-            val qualities = if (media != null) {
-                VideoPlayer.getQualities(currentAccount, media, false)
-            } else if (original != null) {
-                VideoPlayer.getQualities(currentAccount, original, ArrayList(), 0, false)
+            val reference = FileLoader.getInstance(currentAccount).getFileReference(mo)
+            val doc = (media as? TLRPC.TL_messageMediaDocument)?.document ?: original
+            val alts = (media as? TLRPC.TL_messageMediaDocument)?.alt_documents
+            val qualities = if (doc != null) {
+                VideoPlayer.getQualities(currentAccount, doc, alts, reference, false)
             } else {
                 ArrayList()
             }
@@ -744,7 +748,15 @@ class VideoFeedCell(
                 player.preparePlayer(qualities, selected)
                 return
             }
-        } catch (_: Throwable) {
+            if (original != null) {
+                val uri = FileStreamLoadOperation.prepareUri(currentAccount, original, mo)
+                if (uri != null) {
+                    player.preparePlayer(uri, "other", FileLoader.PRIORITY_HIGH, 0L)
+                    return
+                }
+            }
+        } catch (t: Throwable) {
+            FileLog.e("VideoFeedCell prepare error", t)
         }
         prepared = false
     }
