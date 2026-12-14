@@ -58,6 +58,7 @@ class VideoFeedActivity : BaseFragment(), VideoFeedEngine.Listener, Notification
         engine = VideoFeedEngine.getInstance(currentAccount)
         engine?.setListener(this)
         NotificationCenter.getInstance(currentAccount).addObserver(this, NotificationCenter.didReceiveNewMessages)
+        setHasOwnBackground(true)
         return super.onFragmentCreate()
     }
 
@@ -134,6 +135,7 @@ class VideoFeedActivity : BaseFragment(), VideoFeedEngine.Listener, Notification
         toggleActionBar(false, false)
 
         val root = FrameLayout(context)
+        root.setBackgroundColor(android.graphics.Color.BLACK)
         fragmentView = root
 
         val list = RecyclerListView(context)
