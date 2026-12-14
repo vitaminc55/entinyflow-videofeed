@@ -42,6 +42,13 @@ class VideoFeedActivity : BaseFragment(), VideoFeedEngine.Listener, Notification
     private var engine: VideoFeedEngine? = null
     private var muted = false
     private var currentPosition = 0
+    private var isActionBarVisible = true
+    private var actionBarAnimator: android.animation.AnimatorSet? = null
+    private val hideActionBarRunnable = Runnable {
+        if (isActionBarVisible) {
+            toggleActionBar(false, true)
+        }
+    }
 
     private val config get() = VideoFeedConfig.getInstance(currentAccount)
 
@@ -69,7 +76,37 @@ class VideoFeedActivity : BaseFragment(), VideoFeedEngine.Listener, Notification
     override fun onPause() {
         pauseAll()
         VideoFeedPreloader.releaseAll(currentAccount)
+        AndroidUtilities.cancelRunOnUIThread(hideActionBarRunnable)
         super.onPause()
+    }
+
+    private fun toggleActionBar(show: Boolean, animated: Boolean) {
+        if (actionBarAnimator != null) {
+            actionBarAnimator?.cancel()
+        }
+        isActionBarVisible = show
+        if (animated) {
+            actionBarAnimator = android.animation.AnimatorSet()
+            actionBarAnimator?.playTogether(
+                android.animation.ObjectAnimator.ofFloat(actionBar, View.ALPHA, if (show) 1f else 0f)
+            )
+            actionBarAnimator?.setDuration(200)
+            actionBarAnimator?.start()
+        } else {
+            actionBar.alpha = if (show) 1f else 0f
+        }
+        if (show) {
+            actionBar.visibility = View.VISIBLE
+            scheduleActionBarHide(3000)
+        } else {
+            actionBar.visibility = View.INVISIBLE
+            AndroidUtilities.cancelRunOnUIThread(hideActionBarRunnable)
+        }
+    }
+
+    private fun scheduleActionBarHide(delay: Int) {
+        AndroidUtilities.cancelRunOnUIThread(hideActionBarRunnable)
+        AndroidUtilities.runOnUIThread(hideActionBarRunnable, delay.toLong())
     }
 
     override fun createView(context: Context): View {
@@ -91,11 +128,10 @@ class VideoFeedActivity : BaseFragment(), VideoFeedEngine.Listener, Notification
         menu.addItem(MENU_REFRESH, R.drawable.msg_retry)
             .setContentDescription(S.Refresh)
 
-        // Make action bar transparent and initially hidden
+        // Initialize action bar as hidden
         actionBar.setBackgroundDrawable(null)
         actionBar.setBackgroundColor(android.graphics.Color.TRANSPARENT)
-        actionBar.alpha = 0f
-        actionBar.visibility = View.INVISIBLE
+        toggleActionBar(false, false)
 
         val root = FrameLayout(context)
         fragmentView = root
@@ -164,6 +200,10 @@ class VideoFeedActivity : BaseFragment(), VideoFeedEngine.Listener, Notification
         val mo = eng?.itemAt(pos)
         if (mo != null) eng?.onShown(mo)
         preloadAround(pos)
+        // Schedule action bar hide when new video starts playing
+        if (isActionBarVisible) {
+            scheduleActionBarHide(3000)
+        }
     }
 
     private fun notifyHidden(pos: Int) {
@@ -307,14 +347,7 @@ class VideoFeedActivity : BaseFragment(), VideoFeedEngine.Listener, Notification
 
         override fun onControlsVisibilityChanged(visible: Boolean) {
             AndroidUtilities.runOnUIThread {
-                if (visible) {
-                    actionBar.visibility = View.VISIBLE
-                    actionBar.animate().alpha(1f).setDuration(200).start()
-                } else {
-                    actionBar.animate().alpha(0f).setDuration(200).withEndAction {
-                        actionBar.visibility = View.INVISIBLE
-                    }.start()
-                }
+                toggleActionBar(visible, true)
             }
         }
 
