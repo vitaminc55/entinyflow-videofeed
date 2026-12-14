@@ -81,8 +81,8 @@ class VideoFeedActivity : BaseFragment(), VideoFeedEngine.Listener, Notification
     override fun onInsets(left: Int, top: Int, right: Int, bottom: Int) {
         // Store insets for cell layout calculations
         feedSystemInsets.set(left, top, right, bottom)
-        // Adjust list padding to account for system bars
-        listView?.setPadding(left, top, right, bottom)
+        // Don't set padding on listView to avoid breaking scroll/snap behavior
+        // Instead, cells will handle insets individually
     }
 
     override fun createView(context: Context): View {
