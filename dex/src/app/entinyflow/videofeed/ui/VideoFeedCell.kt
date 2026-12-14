@@ -53,6 +53,7 @@ class VideoFeedCell(
     private val currentAccount: Int,
     private val resourceProvider: Theme.ResourcesProvider?,
     private val callbacks: Callbacks,
+    private val systemInsets: android.graphics.Rect,
 ) : FrameLayout(context) {
 
     interface Callbacks {
@@ -122,9 +123,11 @@ class VideoFeedCell(
 
         aspectContainer = AspectRatioFrameLayout(context)
         aspectContainer.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT)
-        // Center the video container with some padding from top/bottom
-        val params = LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.CENTER)
-        addView(aspectContainer, params)
+        // Center the video container with padding to avoid system bars
+        val topPadding = systemInsets.top
+        val bottomPadding = systemInsets.bottom
+        val aspectParams = LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.CENTER)
+        addView(aspectContainer, aspectParams)
 
         thumbView = BackupImageView(context)
         thumbView.setAspectFit(true)
@@ -156,8 +159,8 @@ class VideoFeedCell(
 
         bottomBar = LinearLayout(context)
         bottomBar.orientation = LinearLayout.VERTICAL
-        // Use larger bottom margin to account for navigation bar and ensure visibility
-        val bottomMargin = 16f + (AndroidUtilities.navigationBarHeight / AndroidUtilities.density).coerceAtLeast(24f)
+        // Use system insets bottom plus additional margin to ensure visibility
+        val bottomMargin = 16f + (systemInsets.bottom / AndroidUtilities.density).coerceAtLeast(16f)
         val bottomBarParams = LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT.toFloat(), Gravity.BOTTOM or Gravity.START, 16f, 0f, 16f, bottomMargin)
         addView(bottomBar, bottomBarParams)
 
@@ -212,7 +215,10 @@ class VideoFeedCell(
             override fun validGroupId(groupId: Long): Boolean = true
             override fun forceAll(): Boolean = false
         })
-        addView(albumStrip, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 68, Gravity.BOTTOM))
+        // Add album strip with bottom margin to avoid system bars
+        val albumBottomMargin = (systemInsets.bottom / AndroidUtilities.density).coerceAtLeast(8f)
+        val albumTopMargin = 8f
+        addView(albumStrip, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT.toFloat(), 68f, Gravity.BOTTOM or Gravity.START, 0f, 0f, 0f, albumBottomMargin + albumTopMargin))
 
         val seekRow = LinearLayout(context)
         seekRow.orientation = LinearLayout.HORIZONTAL
@@ -280,7 +286,9 @@ class VideoFeedCell(
         rail = LinearLayout(context)
         rail.orientation = LinearLayout.VERTICAL
         rail.gravity = Gravity.CENTER_HORIZONTAL
-        addView(rail, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT.toFloat(), LayoutHelper.WRAP_CONTENT.toFloat(), Gravity.END or Gravity.CENTER_VERTICAL, 0f, 0f, 12f, 0f))
+        // Add right margin to account for system insets
+        val rightMargin = 12f + (systemInsets.right / AndroidUtilities.density).coerceAtLeast(8f)
+        addView(rail, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT.toFloat(), LayoutHelper.WRAP_CONTENT.toFloat(), Gravity.END or Gravity.CENTER_VERTICAL, 0f, 0f, rightMargin, 0f))
 
         likeButton = railButton(R.drawable.msg_fave)
         likeButton.setOnClickListener { message?.let(callbacks::onLike) }
