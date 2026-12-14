@@ -42,7 +42,6 @@ class VideoFeedActivity : BaseFragment(), VideoFeedEngine.Listener, Notification
     private var engine: VideoFeedEngine? = null
     private var muted = false
     private var currentPosition = 0
-    private val feedSystemInsets = android.graphics.Rect()
 
     private val config get() = VideoFeedConfig.getInstance(currentAccount)
 
@@ -73,18 +72,6 @@ class VideoFeedActivity : BaseFragment(), VideoFeedEngine.Listener, Notification
         super.onPause()
     }
 
-    @Suppress("OVERRIDE_DEPRECATION")
-    override fun isSupportEdgeToEdge(): Boolean = true
-
-    override fun getListViewForSimpleGlass(): RecyclerListView? = listView
-
-    override fun onInsets(left: Int, top: Int, right: Int, bottom: Int) {
-        // Store insets for cell layout calculations
-        feedSystemInsets.set(left, top, right, bottom)
-        // Don't set padding on listView to avoid breaking scroll/snap behavior
-        // Instead, cells will handle insets individually
-    }
-
     override fun createView(context: Context): View {
         actionBar.setBackButtonImage(R.drawable.ic_ab_back)
         actionBar.setAllowOverlayTitle(true)
@@ -104,7 +91,7 @@ class VideoFeedActivity : BaseFragment(), VideoFeedEngine.Listener, Notification
         menu.addItem(MENU_REFRESH, R.drawable.msg_retry)
             .setContentDescription(S.Refresh)
 
-        // Make action bar completely transparent
+        // Make action bar transparent and initially hidden
         actionBar.setBackgroundDrawable(null)
         actionBar.setBackgroundColor(android.graphics.Color.TRANSPARENT)
         actionBar.alpha = 0f
@@ -342,7 +329,7 @@ class VideoFeedActivity : BaseFragment(), VideoFeedEngine.Listener, Notification
         override fun getItemCount(): Int = engine?.size() ?: 0
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
-            val cell = VideoFeedCell(context, currentAccount, getResourceProvider(), callbacks, feedSystemInsets)
+            val cell = VideoFeedCell(context, currentAccount, getResourceProvider(), callbacks)
             cell.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, pageHeight.coerceAtLeast(1))
             return RecyclerListView.Holder(cell)
         }
