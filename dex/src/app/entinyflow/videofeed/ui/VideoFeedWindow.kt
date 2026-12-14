@@ -57,7 +57,7 @@ class VideoFeedWindow(
     private var loadingView: View? = null
     private var adapter: FeedAdapter? = null
     private var engine: VideoFeedEngine? = null
-    private var muted = false
+    private var muted = true
     private var currentPosition = 0
     private var isVisible = false
     private var isActionBarVisible = false
