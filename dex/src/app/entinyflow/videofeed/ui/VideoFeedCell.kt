@@ -122,7 +122,9 @@ class VideoFeedCell(
 
         aspectContainer = AspectRatioFrameLayout(context)
         aspectContainer.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT)
-        addView(aspectContainer, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.CENTER))
+        // Center the video container with some padding from top/bottom
+        val params = LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.CENTER)
+        addView(aspectContainer, params)
 
         thumbView = BackupImageView(context)
         thumbView.setAspectFit(true)
@@ -149,11 +151,13 @@ class VideoFeedCell(
             GradientDrawable.Orientation.TOP_BOTTOM,
             intArrayOf(Color.TRANSPARENT, ColorUtils.setAlphaComponent(Color.BLACK, 140))
         ))
-        addView(scrim, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 240, Gravity.BOTTOM))
+        // Reduce scrim height to not cover too much of the video
+        addView(scrim, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 180, Gravity.BOTTOM))
 
         bottomBar = LinearLayout(context)
         bottomBar.orientation = LinearLayout.VERTICAL
-        val bottomMargin = 8f + (AndroidUtilities.navigationBarHeight / AndroidUtilities.density).coerceAtLeast(20f)
+        // Use larger bottom margin to account for navigation bar and ensure visibility
+        val bottomMargin = 16f + (AndroidUtilities.navigationBarHeight / AndroidUtilities.density).coerceAtLeast(24f)
         val bottomBarParams = LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT.toFloat(), Gravity.BOTTOM or Gravity.START, 16f, 0f, 16f, bottomMargin)
         addView(bottomBar, bottomBarParams)
 

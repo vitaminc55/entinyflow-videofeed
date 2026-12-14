@@ -77,6 +77,11 @@ class VideoFeedActivity : BaseFragment(), VideoFeedEngine.Listener, Notification
 
     override fun getListViewForSimpleGlass(): RecyclerListView? = listView
 
+    override fun onInsets(left: Int, top: Int, right: Int, bottom: Int) {
+        // Adjust list padding to account for system bars
+        listView?.setPadding(left, top, right, bottom)
+    }
+
     override fun createView(context: Context): View {
         actionBar.setBackButtonImage(R.drawable.ic_ab_back)
         actionBar.setAllowOverlayTitle(true)
