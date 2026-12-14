@@ -512,6 +512,7 @@ class VideoFeedCell(
         boundKey = key
         isCurrent = current
         released = false
+        if (!same) cancelDownloadPoll()
 
         val doc = mo.getDocument()
         if (doc != null) {
@@ -717,6 +718,16 @@ class VideoFeedCell(
             } catch (_: Throwable) {
             }
         }
+        // videos Telegram cannot stream must be fully downloaded first, same as the chat player
+        if (!mo.canStreamVideo() && original != null) {
+            try {
+                FileLoader.getInstance(currentAccount).loadFile(original, mo, FileLoader.PRIORITY_HIGH, 0)
+                buffering.visibility = View.VISIBLE
+                scheduleDownloadPoll(mo)
+                return
+            } catch (_: Throwable) {
+            }
+        }
         try {
             val qualities = if (media != null) {
                 VideoPlayer.getQualities(currentAccount, media, false)
@@ -736,6 +747,42 @@ class VideoFeedCell(
         } catch (_: Throwable) {
         }
         prepared = false
+    }
+
+    private var downloadPollRunnable: Runnable? = null
+    private var downloadPollTries = 0
+
+    // non-streamable videos play from the finished download; poll until the file lands
+    private fun scheduleDownloadPoll(mo: MessageObject) {
+        AndroidUtilities.cancelRunOnUIThread(downloadPollRunnable)
+        downloadPollTries = 0
+        val r = object : Runnable {
+            override fun run() {
+                downloadPollTries++
+                val doc = message?.getDocument()
+                if (message !== mo || !isCurrent || doc == null || downloadPollTries > 600) {
+                    downloadPollRunnable = null
+                    if (videoPlayer?.isPlayerPrepared() != true) {
+                        buffering.visibility = View.GONE
+                    }
+                    return
+                }
+                if (localFile(mo, doc) != null) {
+                    downloadPollRunnable = null
+                    prepared = false
+                    ensurePlayer()
+                    return
+                }
+                AndroidUtilities.runOnUIThread(this, 1000)
+            }
+        }
+        downloadPollRunnable = r
+        AndroidUtilities.runOnUIThread(r, 1000)
+    }
+
+    private fun cancelDownloadPoll() {
+        downloadPollRunnable?.let { AndroidUtilities.cancelRunOnUIThread(it) }
+        downloadPollRunnable = null
     }
 
     // pick the best quality at or below maxPx; falls back to the smallest when all exceed it
@@ -865,6 +912,7 @@ class VideoFeedCell(
     }
 
     fun releasePlayer() {
+        cancelDownloadPoll()
         zoomAnimator?.cancel()
         stopTicker()
         AndroidUtilities.cancelRunOnUIThread(hideControlsRunnable)
