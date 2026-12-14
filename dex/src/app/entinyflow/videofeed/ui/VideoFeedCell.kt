@@ -101,7 +101,7 @@ class VideoFeedCell(
     private val hideControlsRunnable = Runnable { setControlsVisible(false) }
     private val sourceLabel: SimpleTextView
     private val captionLabel: SimpleTextView
-    private val timeLabel: SimpleTextView
+    private val timeLabel: TextView
     private lateinit var seekBarHost: View
     private val albumStrip: GroupedPhotosListView
     private var album: app.entinyflow.videofeed.helpers.VideoFeedAlbum.Album? = null
@@ -267,10 +267,10 @@ class VideoFeedCell(
         barParams.setMargins(AndroidUtilities.dp(8f), 0, AndroidUtilities.dp(4f), 0)
         seekRow.addView(seekBarHost, barParams)
 
-        timeLabel = SimpleTextView(context)
-        timeLabel.setWidthWrapContent(true)
-        timeLabel.setTextSize(14)
+        timeLabel = TextView(context)
+        timeLabel.setTextSize(14f)
         timeLabel.setTextColor(Color.WHITE)
+        timeLabel.isSingleLine = true
         timeLabel.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO)
         seekRow.addView(timeLabel, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
@@ -824,9 +824,7 @@ class VideoFeedCell(
     }
 
     private fun setTimeText(value: String) {
-        if (timeLabel.setText(value)) {
-            timeLabel.requestLayout()
-        }
+        timeLabel.text = value
     }
 
     private fun updateSeekUi() {
