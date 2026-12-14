@@ -650,8 +650,9 @@ class VideoFeedCell(
     }
 
     fun ensurePlayer() {
-        if (videoPlayer != null || released) return
+        if (released) return
         val mo = message ?: return
+        if (videoPlayer == null) {
         val player = VideoPlayer()
         videoPlayer = player
         player.setTextureView(textureView)
@@ -679,6 +680,7 @@ class VideoFeedCell(
                 AndroidUtilities.runOnUIThread {
                     buffering.visibility = View.GONE
                     thumbView.visibility = View.VISIBLE
+                    prepared = false
                 }
             }
 
@@ -696,7 +698,10 @@ class VideoFeedCell(
                 }
             }
         })
-        prepare(player, mo)
+        }
+        if (!prepared) {
+            prepare(videoPlayer ?: return, mo)
+        }
     }
 
     private fun prepare(player: VideoPlayer, mo: MessageObject) {
@@ -774,10 +779,8 @@ class VideoFeedCell(
     }
 
     fun play() {
-        if (videoPlayer == null) {
-            released = false
-            ensurePlayer()
-        }
+        released = false
+        ensurePlayer()
         val p = videoPlayer ?: return
         if (manuallyPaused) return
         p.setPlayWhenReady(true)
