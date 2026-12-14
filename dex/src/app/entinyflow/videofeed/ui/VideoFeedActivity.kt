@@ -72,6 +72,11 @@ class VideoFeedActivity : BaseFragment(), VideoFeedEngine.Listener, Notification
         super.onPause()
     }
 
+    @Suppress("OVERRIDE_DEPRECATION")
+    override fun isSupportEdgeToEdge(): Boolean = true
+
+    override fun getListViewForSimpleGlass(): RecyclerListView? = listView
+
     override fun createView(context: Context): View {
         actionBar.setBackButtonImage(R.drawable.ic_ab_back)
         actionBar.setAllowOverlayTitle(true)
@@ -104,6 +109,7 @@ class VideoFeedActivity : BaseFragment(), VideoFeedEngine.Listener, Notification
         list.setItemAnimator(null)
         list.clipToPadding = false
         PagerSnapHelper().attachToRecyclerView(list)
+        // Make list extend to full screen including action bar area
         root.addView(list, LayoutHelper.createFrameMatchParent())
         listView = list
 
