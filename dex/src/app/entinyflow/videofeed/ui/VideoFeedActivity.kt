@@ -91,7 +91,8 @@ class VideoFeedActivity : BaseFragment(), VideoFeedEngine.Listener, Notification
         menu.addItem(MENU_REFRESH, R.drawable.msg_retry)
             .setContentDescription(S.Refresh)
 
-        // Make action bar transparent initially
+        // Make action bar transparent and initially hidden
+        actionBar.setBackgroundColor(android.graphics.Color.TRANSPARENT)
         actionBar.alpha = 0f
         actionBar.visibility = View.INVISIBLE
 
