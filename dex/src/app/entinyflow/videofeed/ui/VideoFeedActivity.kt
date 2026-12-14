@@ -91,6 +91,10 @@ class VideoFeedActivity : BaseFragment(), VideoFeedEngine.Listener, Notification
         menu.addItem(MENU_REFRESH, R.drawable.msg_retry)
             .setContentDescription(S.Refresh)
 
+        // Make action bar transparent initially
+        actionBar.alpha = 0f
+        actionBar.visibility = View.INVISIBLE
+
         val root = FrameLayout(context)
         fragmentView = root
 
@@ -297,6 +301,19 @@ class VideoFeedActivity : BaseFragment(), VideoFeedEngine.Listener, Notification
         }
 
         override fun onPlaybackState(active: Boolean) {}
+
+        override fun onControlsVisibilityChanged(visible: Boolean) {
+            AndroidUtilities.runOnUIThread {
+                if (visible) {
+                    actionBar.visibility = View.VISIBLE
+                    actionBar.animate().alpha(1f).setDuration(200).start()
+                } else {
+                    actionBar.animate().alpha(0f).setDuration(200).withEndAction {
+                        actionBar.visibility = View.INVISIBLE
+                    }.start()
+                }
+            }
+        }
 
         override fun isMuted(): Boolean = muted
     }

@@ -63,6 +63,7 @@ class VideoFeedCell(
         fun onShown(message: MessageObject)
         fun onSwitchTo(message: MessageObject)
         fun onPlaybackState(active: Boolean)
+        fun onControlsVisibilityChanged(visible: Boolean)
         fun isMuted(): Boolean
     }
 
@@ -597,6 +598,7 @@ class VideoFeedCell(
             return
         }
         controlsVisible = visible
+        callbacks.onControlsVisibilityChanged(visible)
         val alpha = if (visible) 1f else 0f
         val dy = if (visible) 0f else AndroidUtilities.dp(16f).toFloat()
         bottomBar.animate().cancel()
