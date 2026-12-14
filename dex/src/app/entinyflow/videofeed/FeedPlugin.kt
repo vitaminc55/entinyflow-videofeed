@@ -19,7 +19,15 @@ object FeedPlugin {
         Handler(Looper.getMainLooper()).post {
             val activity = LaunchActivity.instance ?: return@post
             UserConfig.selectedAccount = account
-            VideoFeedWindow(activity, account).show()
+            val existing = VideoFeedWindow.active
+            when {
+                existing == null || existing.isClosed -> VideoFeedWindow(activity, account).show()
+                existing.currentAccount != account -> {
+                    existing.close(false)
+                    VideoFeedWindow(activity, account).show()
+                }
+                else -> existing.attach()
+            }
         }
     }
 

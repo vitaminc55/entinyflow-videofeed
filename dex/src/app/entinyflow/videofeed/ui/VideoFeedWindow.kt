@@ -45,7 +45,7 @@ import org.telegram.ui.LaunchActivity
 // action bar instead of a BaseFragment so nothing pushes the video down
 class VideoFeedWindow(
     private val activity: LaunchActivity,
-    private val currentAccount: Int,
+    val currentAccount: Int,
 ) : FrameLayout(activity), VideoFeedEngine.Listener, NotificationCenter.NotificationCenterDelegate {
 
     private val containerView = FrameLayout(context)
@@ -63,6 +63,9 @@ class VideoFeedWindow(
     private var isActionBarVisible = false
     private var actionBarAnimator: AnimatorSet? = null
     private var destroyed = false
+    private var detachedForFragment = false
+    private var presentedFragment: org.telegram.ui.ActionBar.BaseFragment? = null
+    private var baseDepth = 0
 
     private val config get() = VideoFeedConfig.getInstance(currentAccount)
 
@@ -134,9 +137,8 @@ class VideoFeedWindow(
             override fun onItemClick(id: Int) {
                 when (id) {
                     -1 -> close(true)
-                    MENU_FILTER -> {
-                        close(false)
-                        LaunchActivity.getSafeLastFragment()?.presentFragment(VideoFeedSettingsActivity())
+                    MENU_FILTER -> detachFor { base ->
+                        VideoFeedSettingsActivity().also { base.presentFragment(it) }
                     }
                     MENU_REFRESH -> engine?.start()
                 }
@@ -178,6 +180,7 @@ class VideoFeedWindow(
 
     fun show() {
         if (isVisible || destroyed) return
+        active?.takeIf { it !== this && !it.isClosed }?.close(false)
         val wm = activity.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         try {
             wm.addView(this, windowLayoutParams)
@@ -188,6 +191,8 @@ class VideoFeedWindow(
         isVisible = true
         alpha = 0f
         animate().alpha(1f).setDuration(180).start()
+        active = this
+        lastDetached = null
 
         engine = VideoFeedEngine.getInstance(currentAccount)
         engine?.setListener(this)
@@ -196,10 +201,73 @@ class VideoFeedWindow(
         engine?.start()
     }
 
+    // Temporarily remove the window so a fragment (settings, chat) can be presented on top.
+    // The instance and playback state are kept; attach() puts it back.
+    fun detach() {
+        if (!isVisible || destroyed) return
+        isVisible = false
+        detachedForFragment = true
+        lastDetached = this
+        actionBarAnimator?.cancel()
+        val wm = activity.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        runCatching { wm.removeView(this) }
+        pauseAll()
+    }
+
+    fun attach() {
+        if (isVisible || destroyed) return
+        val wm = activity.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        try {
+            wm.addView(this, windowLayoutParams)
+        } catch (e: Exception) {
+            org.telegram.messenger.FileLog.e(e)
+            return
+        }
+        isVisible = true
+        detachedForFragment = false
+        presentedFragment = null
+        lastDetached = null
+        active = this
+        alpha = 1f
+        AndroidUtilities.cancelRunOnUIThread(reattachRunnable)
+        resumePlayback()
+    }
+
+    val isClosed: Boolean get() = destroyed
+
+    private val reattachRunnable: Runnable = Runnable {
+        if (!detachedForFragment || isVisible || destroyed) return@Runnable
+        val stack = activity.actionBarLayout?.fragmentStack
+        if (stack != null) {
+            val presented = presentedFragment
+            val gone = presented == null || !stack.contains(presented)
+            if (gone && stack.size <= baseDepth) {
+                attach()
+                return@Runnable
+            }
+        }
+        AndroidUtilities.runOnUIThread(reattachRunnable, 400)
+    }
+
+    private fun detachFor(create: (org.telegram.ui.ActionBar.BaseFragment) -> org.telegram.ui.ActionBar.BaseFragment?) {
+        detach()
+        val base = LaunchActivity.getSafeLastFragment()
+        if (base == null) {
+            attach()
+            return
+        }
+        baseDepth = activity.actionBarLayout?.fragmentStack?.size ?: 0
+        presentedFragment = create(base)
+        AndroidUtilities.runOnUIThread(reattachRunnable, 400)
+    }
+
     fun close(animated: Boolean) {
         if (!isVisible || destroyed) return
         isVisible = false
         destroyed = true
+        detachedForFragment = false
+        lastDetached = null
+        if (active === this) active = null
         actionBarAnimator?.cancel()
         val wm = activity.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         if (animated) {
@@ -394,7 +462,6 @@ class VideoFeedWindow(
         }
 
         override fun onJump(message: MessageObject) {
-            close(false)
             val peer = message.messageOwner.peer_id
             val args = Bundle()
             if (peer != null && peer.channel_id != 0L) {
@@ -407,11 +474,16 @@ class VideoFeedWindow(
             }
             args.putInt("message_id", message.getRealId())
             args.putBoolean("need_remove_previous_same_chat_activity", false)
-            val fragment = LaunchActivity.getSafeLastFragment()
-            if (fragment != null &&
-                org.telegram.messenger.MessagesController.getInstance(currentAccount).checkCanOpenChat(args, fragment)
-            ) {
-                fragment.presentFragment(ChatActivity(args))
+            detachFor { fragment ->
+                val chat = ChatActivity(args)
+                if (org.telegram.messenger.MessagesController.getInstance(currentAccount)
+                        .checkCanOpenChat(args, fragment)
+                ) {
+                    fragment.presentFragment(chat)
+                    chat
+                } else {
+                    null
+                }
             }
         }
 
@@ -474,5 +546,13 @@ class VideoFeedWindow(
     companion object {
         private const val MENU_FILTER = 2
         private const val MENU_REFRESH = 3
+
+        @Volatile
+        var lastDetached: VideoFeedWindow? = null
+            private set
+
+        @Volatile
+        var active: VideoFeedWindow? = null
+            private set
     }
 }
