@@ -1,0 +1,478 @@
+package app.entinyflow.videofeed.ui
+
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.AnimatorSet
+import android.animation.ObjectAnimator
+import android.app.Activity
+import android.content.Context
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.os.Bundle
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.ProgressBar
+import android.widget.TextView
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.PagerSnapHelper
+import androidx.recyclerview.widget.RecyclerView
+import app.entinyflow.videofeed.FeedBookmarks
+import app.entinyflow.videofeed.S
+import app.entinyflow.videofeed.helpers.VideoFeedConfig
+import app.entinyflow.videofeed.helpers.VideoFeedEngine
+import app.entinyflow.videofeed.helpers.VideoFeedPreloader
+import app.entinyflow.videofeed.settings.VideoFeedSettingsActivity
+import org.telegram.messenger.AndroidUtilities
+import org.telegram.messenger.ApplicationLoader
+import org.telegram.messenger.MessageObject
+import org.telegram.messenger.NotificationCenter
+import org.telegram.messenger.R
+import org.telegram.ui.ActionBar.ActionBar
+import org.telegram.ui.ActionBar.Theme
+import org.telegram.ui.ChatActivity
+import org.telegram.ui.Components.BulletinFactory
+import org.telegram.ui.Components.CubicBezierInterpolator
+import org.telegram.ui.Components.LayoutHelper
+import org.telegram.ui.Components.RecyclerListView
+import org.telegram.ui.Components.ShareAlert
+import org.telegram.ui.LaunchActivity
+
+// entiny: feed shown as its own WindowManager window, mirroring PhotoViewer's immersive
+// action bar instead of a BaseFragment so nothing pushes the video down
+class VideoFeedWindow(
+    private val activity: LaunchActivity,
+    private val currentAccount: Int,
+) : FrameLayout(activity), VideoFeedEngine.Listener, NotificationCenter.NotificationCenterDelegate {
+
+    private val containerView = FrameLayout(context)
+    private lateinit var actionBar: ActionBar
+    private lateinit var windowLayoutParams: WindowManager.LayoutParams
+
+    private var listView: RecyclerListView? = null
+    private var emptyView: View? = null
+    private var loadingView: View? = null
+    private var adapter: FeedAdapter? = null
+    private var engine: VideoFeedEngine? = null
+    private var muted = false
+    private var currentPosition = 0
+    private var isVisible = false
+    private var isActionBarVisible = false
+    private var actionBarAnimator: AnimatorSet? = null
+    private var destroyed = false
+
+    private val config get() = VideoFeedConfig.getInstance(currentAccount)
+
+    private val lifecycleCallbacks = object : android.app.Application.ActivityLifecycleCallbacks {
+        override fun onActivityResumed(a: Activity) {
+            if (a === activity) resumePlayback()
+        }
+
+        override fun onActivityPaused(a: Activity) {
+            if (a === activity) pauseAll()
+        }
+
+        override fun onActivityCreated(a: Activity, savedInstanceState: Bundle?) {}
+        override fun onActivityStarted(a: Activity) {}
+        override fun onActivityStopped(a: Activity) {}
+        override fun onActivitySaveInstanceState(a: Activity, outState: Bundle) {}
+        override fun onActivityDestroyed(a: Activity) {}
+    }
+
+    init {
+        setBackgroundColor(Color.BLACK)
+        isFocusable = true
+        isFocusableInTouchMode = true
+        build()
+    }
+
+    private fun build() {
+        containerView.setSystemUiVisibility(
+            View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+        )
+        addView(containerView, LayoutHelper.createFrameMatchParent())
+
+        val list = RecyclerListView(context)
+        list.layoutManager = LinearLayoutManager(context, LinearLayoutManager.VERTICAL, false)
+        list.setItemAnimator(null)
+        list.clipToPadding = false
+        PagerSnapHelper().attachToRecyclerView(list)
+        containerView.addView(list, LayoutHelper.createFrameMatchParent())
+        listView = list
+
+        val empty = TextView(context)
+        empty.text = S.Empty
+        empty.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText))
+        empty.textSize = 15f
+        empty.gravity = Gravity.CENTER
+        empty.visibility = View.GONE
+        containerView.addView(empty, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER))
+        emptyView = empty
+
+        val loading = ProgressBar(context)
+        loading.visibility = View.VISIBLE
+        containerView.addView(loading, LayoutHelper.createFrame(48, 48, Gravity.CENTER))
+        loadingView = loading
+
+        actionBar = ActionBar(context)
+        actionBar.setOverlayTitleAnimation(true)
+        actionBar.setTitleColor(-1)
+        actionBar.setSubtitleColor(-1)
+        actionBar.setBackgroundColor(Theme.ACTION_BAR_PHOTO_VIEWER_COLOR)
+        actionBar.setOccupyStatusBar(true)
+        actionBar.setItemsBackgroundColor(Theme.ACTION_BAR_WHITE_SELECTOR_COLOR, false)
+        actionBar.setItemsColor(Color.WHITE, false)
+        actionBar.setBackButtonImage(R.drawable.ic_ab_back)
+        actionBar.setAllowOverlayTitle(true)
+        actionBar.setTitle(S.VideoFeed)
+        actionBar.setActionBarMenuOnItemClick(object : ActionBar.ActionBarMenuOnItemClick() {
+            override fun onItemClick(id: Int) {
+                when (id) {
+                    -1 -> close(true)
+                    MENU_FILTER -> {
+                        close(false)
+                        LaunchActivity.getSafeLastFragment()?.presentFragment(VideoFeedSettingsActivity())
+                    }
+                    MENU_REFRESH -> engine?.start()
+                }
+            }
+        })
+        val menu = actionBar.createMenu()
+        menu.addItem(MENU_FILTER, R.drawable.msg_settings).setContentDescription(S.Filter)
+        menu.addItem(MENU_REFRESH, R.drawable.msg_retry).setContentDescription(S.Refresh)
+        containerView.addView(actionBar, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP))
+
+        adapter = FeedAdapter(context)
+        list.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+            val h = v.height
+            if (h > 0 && adapter?.pageHeight != h) {
+                adapter?.pageHeight = h
+                adapter?.notifyDataSetChanged()
+            }
+        }
+        list.adapter = adapter
+        list.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+                if (newState == RecyclerView.SCROLL_STATE_IDLE) settle()
+            }
+        })
+
+        windowLayoutParams = WindowManager.LayoutParams().apply {
+            height = WindowManager.LayoutParams.MATCH_PARENT
+            width = WindowManager.LayoutParams.MATCH_PARENT
+            format = PixelFormat.TRANSLUCENT
+            gravity = Gravity.TOP or Gravity.LEFT
+            type = WindowManager.LayoutParams.LAST_APPLICATION_WINDOW
+            AndroidUtilities.applyEdgeToEdgeLayoutParams(this)
+            flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_INSET_DECOR or
+                WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM or
+                WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS
+        }
+    }
+
+    fun show() {
+        if (isVisible || destroyed) return
+        val wm = activity.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        try {
+            wm.addView(this, windowLayoutParams)
+        } catch (e: Exception) {
+            org.telegram.messenger.FileLog.e(e)
+            return
+        }
+        isVisible = true
+        alpha = 0f
+        animate().alpha(1f).setDuration(180).start()
+
+        engine = VideoFeedEngine.getInstance(currentAccount)
+        engine?.setListener(this)
+        NotificationCenter.getInstance(currentAccount).addObserver(this, NotificationCenter.didReceiveNewMessages)
+        (ApplicationLoader.applicationContext as? android.app.Application)?.registerActivityLifecycleCallbacks(lifecycleCallbacks)
+        engine?.start()
+    }
+
+    fun close(animated: Boolean) {
+        if (!isVisible || destroyed) return
+        isVisible = false
+        destroyed = true
+        actionBarAnimator?.cancel()
+        val wm = activity.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        if (animated) {
+            animate().alpha(0f).setDuration(150).withEndAction {
+                runCatching { wm.removeView(this@VideoFeedWindow) }
+                release()
+            }.start()
+        } else {
+            runCatching { wm.removeView(this) }
+            release()
+        }
+    }
+
+    private fun release() {
+        engine?.setListener(null)
+        VideoFeedPreloader.releaseAll(currentAccount)
+        NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.didReceiveNewMessages)
+        (ApplicationLoader.applicationContext as? android.app.Application)?.unregisterActivityLifecycleCallbacks(lifecycleCallbacks)
+        val list = listView
+        if (list != null) {
+            for (i in 0 until list.childCount) {
+                (list.getChildAt(i) as? VideoFeedCell)?.releasePlayer()
+            }
+        }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
+            close(true)
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    private fun updateContainerFlags(actionBarVisible: Boolean) {
+        var flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+            View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+        if (!actionBarVisible) {
+            flags = flags or View.SYSTEM_UI_FLAG_FULLSCREEN
+            if (containerView.paddingLeft > 0 || containerView.paddingRight > 0) {
+                flags = flags or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+            }
+        }
+        containerView.systemUiVisibility = flags
+    }
+
+    private fun toggleActionBar(show: Boolean, animated: Boolean) {
+        actionBarAnimator?.cancel()
+        isActionBarVisible = show
+        updateContainerFlags(show)
+
+        if (animated) {
+            actionBar.visibility = View.VISIBLE
+            actionBarAnimator = AnimatorSet().apply {
+                playTogether(
+                    ObjectAnimator.ofFloat(actionBar, View.ALPHA, if (show) 1f else 0f),
+                    ObjectAnimator.ofFloat(actionBar, View.TRANSLATION_Y, if (show) 0f else -AndroidUtilities.dp(24f).toFloat())
+                )
+                duration = 200
+                interpolator = CubicBezierInterpolator.EASE_OUT_QUINT
+                addListener(object : AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: Animator) {
+                        if (!isActionBarVisible) actionBar.visibility = View.INVISIBLE
+                    }
+                })
+                start()
+            }
+        } else {
+            actionBar.alpha = if (show) 1f else 0f
+            actionBar.translationY = if (show) 0f else -AndroidUtilities.dp(24f).toFloat()
+            actionBar.visibility = if (show) View.VISIBLE else View.INVISIBLE
+        }
+    }
+
+    private fun settle() {
+        val list = listView ?: return
+        val lm = list.layoutManager as? LinearLayoutManager ?: return
+        val pos = lm.findFirstCompletelyVisibleItemPosition()
+        if (pos == RecyclerView.NO_POSITION) return
+        if (pos != currentPosition) {
+            notifyHidden(currentPosition)
+            currentPosition = pos
+            notifyShown(pos)
+        }
+        preloadAround(pos)
+    }
+
+    private fun notifyShown(pos: Int) {
+        findCell(pos)?.onPageShown()
+        val eng = engine
+        val mo = eng?.itemAt(pos)
+        if (mo != null) eng?.onShown(mo)
+        preloadAround(pos)
+        if (!isActionBarVisible) toggleActionBar(true, true)
+    }
+
+    private fun notifyHidden(pos: Int) {
+        findCell(pos)?.onPageHidden()
+    }
+
+    private fun findCell(pos: Int): VideoFeedCell? {
+        val list = listView ?: return null
+        val holder = list.findViewHolderForLayoutPosition(pos) ?: return null
+        return holder.itemView as? VideoFeedCell
+    }
+
+    private fun preloadAround(pos: Int) {
+        val eng = engine ?: return
+        val snap = config.snapshot()
+        val items = object : AbstractList<MessageObject?>() {
+            override val size: Int get() = eng.size()
+            override fun get(index: Int): MessageObject? = eng.itemAt(index)
+        }
+        VideoFeedPreloader.preloadAround(currentAccount, items, pos, snap.preloadAhead, snap.preloadOnMetered)
+        eng.onConsumed()
+        pruneFeed()
+    }
+
+    private fun pruneFeed() {
+        val eng = engine ?: return
+        if (eng.feedSize() > 600 && currentPosition > 200) {
+            val removed = eng.dropBefore(currentPosition - 2)
+            if (removed > 0) {
+                currentPosition -= removed
+                adapter?.notifyItemRangeRemoved(0, removed)
+            }
+        }
+    }
+
+    private fun pauseAll() {
+        val list = listView ?: return
+        for (i in 0 until list.childCount) {
+            (list.getChildAt(i) as? VideoFeedCell)?.pause()
+        }
+    }
+
+    private fun resumePlayback() {
+        val cell = findCell(currentPosition)
+        cell?.play()
+    }
+
+    override fun onFeedUpdated(reset: Boolean) {
+        AndroidUtilities.runOnUIThread {
+            adapter?.notifyDataSetChanged()
+            val empty = (engine?.size() ?: 0) == 0
+            val scanning = engine?.isScanning() == true
+            emptyView?.visibility = if (empty && !scanning) View.VISIBLE else View.GONE
+            loadingView?.visibility = if (empty && scanning) View.VISIBLE else View.GONE
+            if (reset) {
+                currentPosition = 0
+                listView?.scrollToPosition(0)
+                notifyShown(0)
+            } else {
+                settle()
+            }
+        }
+    }
+
+    override fun onFeedExhausted() {
+        AndroidUtilities.runOnUIThread {
+            loadingView?.visibility = View.GONE
+            if ((engine?.size() ?: 0) <= currentPosition) {
+                emptyView?.visibility = View.VISIBLE
+                emptyView?.let { (it as? TextView)?.text = S.Exhausted }
+            }
+        }
+    }
+
+    override fun didReceivedNotification(id: Int, account: Int, vararg args: Any?) {}
+
+    private inner class CellCallbacks : VideoFeedCell.Callbacks {
+        override fun onLike(message: MessageObject) {
+            val dialogId = message.getDialogId()
+            val result = FeedBookmarks.toggle(currentAccount, dialogId, listOf(message.id))
+            val text = when (result) {
+                FeedBookmarks.Result.ADDED -> S.BookmarkAdded
+                FeedBookmarks.Result.REMOVED -> S.BookmarkRemoved
+                FeedBookmarks.Result.LIMIT -> S.fmt(S.BookmarksLimit, FeedBookmarks.MAX_PER_CHAT)
+            }
+            val bulletin = when (result) {
+                FeedBookmarks.Result.LIMIT -> BulletinFactory.of(this@VideoFeedWindow, null).createSimpleBulletin(R.raw.error, text)
+                FeedBookmarks.Result.ADDED -> BulletinFactory.of(this@VideoFeedWindow, null).createSimpleBulletin(R.raw.saved_messages, text)
+                FeedBookmarks.Result.REMOVED -> BulletinFactory.of(this@VideoFeedWindow, null).createSimpleBulletin(R.raw.ic_delete, text)
+            }
+            bulletin.show()
+            findCell(currentPosition)?.refreshLikeState()
+        }
+
+        override fun onShare(message: MessageObject) {
+            ShareAlert.createShareAlert(activity, message, null, false, null, false).show()
+        }
+
+        override fun onJump(message: MessageObject) {
+            close(false)
+            val peer = message.messageOwner.peer_id
+            val args = Bundle()
+            if (peer != null && peer.channel_id != 0L) {
+                args.putLong("chat_id", peer.channel_id)
+            } else if (peer != null && peer.chat_id != 0L) {
+                args.putLong("chat_id", peer.chat_id)
+            } else {
+                val dialogId = message.getDialogId()
+                if (dialogId < 0) args.putLong("chat_id", -dialogId) else args.putLong("user_id", dialogId)
+            }
+            args.putInt("message_id", message.getRealId())
+            args.putBoolean("need_remove_previous_same_chat_activity", false)
+            val fragment = LaunchActivity.getSafeLastFragment()
+            if (fragment != null &&
+                org.telegram.messenger.MessagesController.getInstance(currentAccount).checkCanOpenChat(args, fragment)
+            ) {
+                fragment.presentFragment(ChatActivity(args))
+            }
+        }
+
+        override fun onMuteChanged(muted: Boolean) {
+            this@VideoFeedWindow.muted = muted
+        }
+
+        override fun onShown(message: MessageObject) {
+            engine?.onShown(message)
+        }
+
+        override fun onSwitchTo(message: MessageObject) {
+            val eng = engine ?: return
+            val pos = eng.jumpTo(message, currentPosition + 1)
+            if (pos != currentPosition) {
+                listView?.smoothScrollToPosition(pos)
+            }
+        }
+
+        override fun onPlaybackState(active: Boolean) {}
+
+        override fun onControlsVisibilityChanged(visible: Boolean) {
+            toggleActionBar(visible, true)
+        }
+
+        override fun isMuted(): Boolean = muted
+    }
+
+    private inner class FeedAdapter(private val context: Context) : RecyclerListView.SelectionAdapter() {
+        private val callbacks = CellCallbacks()
+        var pageHeight = 0
+
+        override fun isEnabled(holder: RecyclerView.ViewHolder): Boolean = true
+        override fun getItemCount(): Int = engine?.size() ?: 0
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+            val cell = VideoFeedCell(context, currentAccount, null, callbacks)
+            cell.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, pageHeight.coerceAtLeast(1))
+            return RecyclerListView.Holder(cell)
+        }
+
+        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+            val cell = holder.itemView as? VideoFeedCell ?: return
+            val mo = engine?.itemAt(position) ?: return
+            cell.bind(mo, position == currentPosition)
+            if (position == currentPosition) cell.play()
+        }
+
+        override fun onViewAttachedToWindow(holder: RecyclerView.ViewHolder) {
+            super.onViewAttachedToWindow(holder)
+            if (holder.layoutPosition == currentPosition) (holder.itemView as? VideoFeedCell)?.play()
+        }
+
+        override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
+            (holder.itemView as? VideoFeedCell)?.releasePlayer()
+            super.onViewRecycled(holder)
+        }
+    }
+
+    companion object {
+        private const val MENU_FILTER = 2
+        private const val MENU_REFRESH = 3
+    }
+}

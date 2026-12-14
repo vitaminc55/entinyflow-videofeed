@@ -2,7 +2,7 @@ package app.entinyflow.videofeed
 
 import android.os.Handler
 import android.os.Looper
-import app.entinyflow.videofeed.ui.VideoFeedActivity
+import app.entinyflow.videofeed.ui.VideoFeedWindow
 import org.telegram.messenger.ApplicationLoader
 import org.telegram.messenger.UserConfig
 import org.telegram.ui.LaunchActivity
@@ -17,9 +17,9 @@ object FeedPlugin {
     @JvmStatic
     fun open(account: Int) {
         Handler(Looper.getMainLooper()).post {
-            val fragment = LaunchActivity.getSafeLastFragment() ?: return@post
+            val activity = LaunchActivity.instance ?: return@post
             UserConfig.selectedAccount = account
-            fragment.presentFragment(VideoFeedActivity())
+            VideoFeedWindow(activity, account).show()
         }
     }
 
