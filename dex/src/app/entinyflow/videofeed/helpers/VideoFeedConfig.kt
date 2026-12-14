@@ -34,6 +34,9 @@ class VideoFeedConfig private constructor(val account: Int) {
         private set
     var preloadOnMetered = false
         private set
+    // max pixels for streamed playback; 0 = auto (player default, usually highest quality)
+    var streamQualityPx = 0
+        private set
 
     private val prefs get() = FeedPrefs.of(PREFS_NAME + account)
 
@@ -48,6 +51,7 @@ class VideoFeedConfig private constructor(val account: Int) {
         cooldownMs: Long = this.cooldownMs,
         preloadAhead: Int = this.preloadAhead,
         preloadOnMetered: Boolean = this.preloadOnMetered,
+        streamQualityPx: Int = this.streamQualityPx,
     ) {
         this.sourcesAll = sourcesAll
         this.selectedDialogIds = selectedDialogIds
@@ -59,12 +63,13 @@ class VideoFeedConfig private constructor(val account: Int) {
         this.cooldownMs = cooldownMs.coerceAtLeast(0)
         this.preloadAhead = preloadAhead.coerceIn(0, 4)
         this.preloadOnMetered = preloadOnMetered
+        this.streamQualityPx = streamQualityPx.coerceAtLeast(0)
         save()
     }
 
     fun snapshot(): Snapshot = Snapshot(
         sourcesAll, selectedDialogIds, orientation, minDurationSec, maxDurationSec,
-        minSizeMb, maxSizeMb, cooldownMs, preloadAhead, preloadOnMetered
+        minSizeMb, maxSizeMb, cooldownMs, preloadAhead, preloadOnMetered, streamQualityPx
     )
 
     data class Snapshot(
@@ -78,6 +83,7 @@ class VideoFeedConfig private constructor(val account: Int) {
         val cooldownMs: Long,
         val preloadAhead: Int,
         val preloadOnMetered: Boolean,
+        val streamQualityPx: Int,
     ) {
         fun matchesDuration(sec: Double): Boolean {
             if (minDurationSec > 0 && sec > 0 && sec < minDurationSec) return false
@@ -106,6 +112,7 @@ class VideoFeedConfig private constructor(val account: Int) {
             .putLong(KEY_COOLDOWN, cooldownMs)
             .putInt(KEY_PRELOAD, preloadAhead)
             .putBoolean(KEY_METERED, preloadOnMetered)
+            .putInt(KEY_QUALITY, streamQualityPx)
             .apply()
     }
 
@@ -124,6 +131,7 @@ class VideoFeedConfig private constructor(val account: Int) {
         cooldownMs = p.getLong(KEY_COOLDOWN, DEFAULT_COOLDOWN_MS)
         preloadAhead = p.getInt(KEY_PRELOAD, 2)
         preloadOnMetered = p.getBoolean(KEY_METERED, false)
+        streamQualityPx = p.getInt(KEY_QUALITY, 0)
     }
 
     companion object {
@@ -138,6 +146,7 @@ class VideoFeedConfig private constructor(val account: Int) {
         private const val KEY_COOLDOWN = "cooldown"
         private const val KEY_PRELOAD = "preload"
         private const val KEY_METERED = "metered"
+        private const val KEY_QUALITY = "stream_quality"
 
         const val DEFAULT_COOLDOWN_MS = 30 * 60 * 1000L
 

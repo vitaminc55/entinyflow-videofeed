@@ -721,7 +721,10 @@ class VideoFeedCell(
                 ArrayList()
             }
             if (qualities.isNotEmpty()) {
-                val selected = VideoPlayer.getSavedQuality(qualities, mo) ?: pickFeedQuality(qualities)
+                val maxPx = app.entinyflow.videofeed.helpers.VideoFeedConfig
+                    .getInstance(currentAccount).snapshot().streamQualityPx
+                val saved = VideoPlayer.getSavedQuality(qualities, mo)
+                val selected = if (maxPx <= 0) saved else pickFeedQuality(qualities, maxPx.toLong(), saved)
                 player.preparePlayer(qualities, selected)
                 return
             }
@@ -730,18 +733,22 @@ class VideoFeedCell(
         prepared = false
     }
 
-    // feed plays on a phone screen: cap auto quality at ~720p so uncached videos start fast
-    private fun pickFeedQuality(qualities: ArrayList<VideoPlayer.Quality>): VideoPlayer.Quality? {
+    // pick the best quality at or below maxPx; falls back to the smallest when all exceed it
+    private fun pickFeedQuality(
+        qualities: ArrayList<VideoPlayer.Quality>,
+        maxPx: Long,
+        saved: VideoPlayer.Quality?,
+    ): VideoPlayer.Quality? {
+        if (saved != null && saved.width.toLong() * saved.height <= maxPx) return saved
         val usable = qualities.filter { it.uris.isNotEmpty() }
         if (usable.size <= 1) return usable.firstOrNull()
-        val target = 1280L * 720
         var best: VideoPlayer.Quality? = null
         var bestPx = 0L
         var smallest = usable[0]
         var smallestPx = Long.MAX_VALUE
         for (q in usable) {
             val px = q.width.toLong() * q.height
-            if (px <= target && px > bestPx) {
+            if (px <= maxPx && px > bestPx) {
                 best = q
                 bestPx = px
             }

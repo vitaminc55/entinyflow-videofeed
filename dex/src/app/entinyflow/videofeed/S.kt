@@ -58,4 +58,10 @@ object S {
 
     val Network get() = pick("Network", "Мережа", "网络")
     val PreloadMetered get() = pick("Preload on mobile data", "Попереднє завантаження в мобільній мережі", "移动网络下预加载")
+
+    val Quality get() = pick("Stream quality", "Якість стрімінгу", "在线播放画质")
+    val QualityAuto get() = pick("Auto (highest)", "Авто (найвища)", "自动（最高画质）")
+    val Quality1080 get() = pick("Up to 1080p", "До 1080p", "1080P 及以下")
+    val Quality720 get() = pick("Up to 720p", "До 720p", "720P 及以下")
+    val Quality480 get() = pick("Up to 480p", "До 480p", "480P 及以下")
 }

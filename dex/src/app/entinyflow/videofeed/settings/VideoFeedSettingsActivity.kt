@@ -54,6 +54,11 @@ class VideoFeedSettingsActivity : FeedSettingsPage() {
             items.add(UItem.asRadio(p.id, p.label()).setChecked(snap.minSizeMb == p.min && snap.maxSizeMb == p.max))
         }
 
+        items.add(UItem.asHeader(S.Quality))
+        for (p in QUALITY_PRESETS) {
+            items.add(UItem.asRadio(p.id, p.label()).setChecked(snap.streamQualityPx == p.px))
+        }
+
         items.add(UItem.asHeader(S.Network))
         items.add(UItem.asCheck(CHECK_METERED, S.PreloadMetered).setChecked(snap.preloadOnMetered))
         items.add(UItem.asShadow(null))
@@ -75,6 +80,10 @@ class VideoFeedSettingsActivity : FeedSettingsPage() {
                 applyConfig { update(minSizeMb = p.min, maxSizeMb = p.max) }
             }
             CHECK_METERED -> applyConfig { update(preloadOnMetered = !preloadOnMetered) }
+            in QUALITY_IDS -> {
+                val p = QUALITY_PRESETS.first { it.id == item.id }
+                applyConfig { update(streamQualityPx = p.px) }
+            }
         }
     }
 
@@ -115,5 +124,15 @@ class VideoFeedSettingsActivity : FeedSettingsPage() {
             RangePreset(FeedIds.generateId(), 0, 1024) { S.SizeLarge },
         )
         private val SIZE_IDS = SIZE_PRESETS.map { it.id }
+
+        private class QualityPreset(val id: Int, val px: Int, val label: () -> String)
+
+        private val QUALITY_PRESETS = listOf(
+            QualityPreset(FeedIds.generateId(), 0, { S.QualityAuto }),
+            QualityPreset(FeedIds.generateId(), 1920 * 1080, { S.Quality1080 }),
+            QualityPreset(FeedIds.generateId(), 1280 * 720, { S.Quality720 }),
+            QualityPreset(FeedIds.generateId(), 854 * 480, { S.Quality480 }),
+        )
+        private val QUALITY_IDS = QUALITY_PRESETS.map { it.id }
     }
 }
