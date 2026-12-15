@@ -50,6 +50,25 @@ pnpm push      # 一次性安装/更新到设备
 pnpm check     # manifest + 类型检查
 ```
 
+## CI
+
+- `.github/workflows/build.yml` — 每次 push/PR 运行 `pnpm build`，产出 `videofeed.inu.js` artifact
+- `.github/workflows/dex.yml` — `dex/**` 变更时在 CI 上从 Kotlin 源码重编 `feed.dex` 并自动提交回仓库；需要 classpath 快照（见下）
+- `.github/workflows/release.yml` — 推送 `v*` tag 时构建并创建 GitHub Release，附带 `videofeed.inu.js`
+
+### classpath 快照
+
+`feed.dex` 的编译 classpath 是 entinyFlow 构建产物 + gradle 依赖（约 300MB），无法在 CI 从源码重建。为此把编译所需的 class 合并成 `dex/classpath-snapshot.jar`（约 133MB），作为 `classpath-base` release 的 asset 发布，CI 直接下载。
+
+本地重新生成（需要已构建的 entinyFlow worktree）：
+
+```bash
+cd dex
+python gen-classpath.py              # 生成 classpath.txt
+python make-classpath-snapshot.py    # 生成 classpath-snapshot.jar
+gh release upload classpath-base classpath-snapshot.jar --clobber
+```
+
 对于 stock inugram（`ua.entaytion.entinygram`），使用 `--app ua.entaytion.entinygram`。
 
 ## 注意事项

@@ -1,0 +1,86 @@
+name: Build feed.dex
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'dex/src/**'
+      - 'dex/src-java/**'
+      - 'dex/vendor/**'
+      - 'dex/build-ci.sh'
+      - 'dex/make-classpath-snapshot.py'
+      - '.github/workflows/dex.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  dex:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Install dependencies
+        run: pnpm install
+
+      - name: Download classpath snapshot
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p dex/libs
+          gh release download classpath-base --repo "$GITHUB_REPOSITORY" \
+            -p 'classpath-snapshot.jar' -D dex
+          base="https://repo1.maven.org/maven2/org/jetbrains/kotlin"
+          for art in kotlin-stdlib kotlin-stdlib-jdk8 kotlin-stdlib-jdk7; do
+            curl -fsSL -o "dex/libs/${art}-2.2.10.jar" \
+              "${base}/${art}/2.2.10/${art}-2.2.10.jar"
+          done
+
+      - name: Download Kotlin compiler
+        run: |
+          curl -fsSL -o /tmp/kotlinc.zip \
+            https://github.com/JetBrains/kotlin/releases/download/v2.2.10/kotlin-compiler-2.2.10.zip
+          unzip -q /tmp/kotlinc.zip -d /tmp/kotlinc
+          echo "KOTLINC=/tmp/kotlinc/kotlinc-dist/bin/kotlinc" >> "$GITHUB_ENV"
+
+      - name: Download R8/d8
+        run: |
+          curl -fsSL -o dex/r8.jar \
+            https://dl.google.com/dl/android/maven2/com/android/tools/r8/8.13.19/r8-8.13.19.jar
+
+      - name: Build feed.dex
+        run: bash dex/build-ci.sh
+
+      - name: Build plugin bundle
+        run: pnpm build
+
+      - name: Commit updated dex
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src/assets/feed.dex
+          if git diff --cached --quiet; then
+            echo "no changes"
+          else
+            git commit -m "chore: rebuild feed.dex and plugin bundle [skip ci]"
+            git push
+          fi
