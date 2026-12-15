@@ -8,3 +8,6 @@ dex/javac.args
 *.log
 apk_x/
 eval_stock.js
+dex/classpath-snapshot.jar
+dex/classpath-*.txt
+dex/classpath-*.bak*
