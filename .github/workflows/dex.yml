@@ -60,7 +60,8 @@ jobs:
           curl -fsSL -o /tmp/kotlinc.zip \
             https://github.com/JetBrains/kotlin/releases/download/v2.2.10/kotlin-compiler-2.2.10.zip
           unzip -q /tmp/kotlinc.zip -d /tmp/kotlinc
-          echo "KOTLINC=/tmp/kotlinc/kotlinc-dist/bin/kotlinc" >> "$GITHUB_ENV"
+          KOTLINC_BIN=$(find /tmp/kotlinc -name kotlinc -type f | head -1)
+          echo "KOTLINC=$KOTLINC_BIN" >> "$GITHUB_ENV"
 
       - name: Download R8/d8
         run: |
