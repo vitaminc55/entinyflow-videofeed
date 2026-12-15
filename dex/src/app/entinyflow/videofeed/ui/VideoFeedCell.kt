@@ -229,6 +229,9 @@ class VideoFeedCell(
 
             override fun onTouchEvent(event: MotionEvent): Boolean {
                 if (seekBarHelper.onTouch(event.action, event.x - AndroidUtilities.dp(2f), event.y)) {
+                    if (event.actionMasked == MotionEvent.ACTION_DOWN || event.actionMasked == MotionEvent.ACTION_MOVE) {
+                        parent?.requestDisallowInterceptTouchEvent(true)
+                    }
                     invalidate()
                     return true
                 }
@@ -386,6 +389,7 @@ class VideoFeedCell(
                 val dur = p.duration
                 if (!p.isPlayerPrepared() || dur == C.TIME_UNSET || dur < 8000) return
                 val forward = e.x > width / 3f
+                parent?.requestDisallowInterceptTouchEvent(true)
                 rewinder.startRewind(p, forward, e.x, playbackSpeed, seekSpeedDrawable)
             }
         })
@@ -425,7 +429,7 @@ class VideoFeedCell(
                     }
                     panLastX = ev.x
                     panLastY = ev.y
-                    if (zoomScale > 1f || scaleGesture.isInProgress || ev.pointerCount > 1) {
+                    if (zoomScale > 1f || scaleGesture.isInProgress || ev.pointerCount > 1 || rewinder.rewinding) {
                         parent?.requestDisallowInterceptTouchEvent(true)
                     }
                 }
@@ -561,6 +565,15 @@ class VideoFeedCell(
             prepared = false
             manuallyPaused = false
             resetZoom()
+            videoPlayer?.setPlaybackSpeed(1f)
+            buffering.visibility = View.GONE
+            centerPlay.visibility = View.GONE
+            playPauseButton.setImageResource(R.drawable.ic_play)
+            seekBarHelper.setProgress(0f)
+            seekBarHelper.setBufferedProgress(0f)
+            seekBarHost.invalidate()
+            val durMs = (mo.getDuration() * 1000.0).toLong()
+            setTimeText(if (durMs > 0) "${formatTime(0L)} / ${formatTime(durMs)}" else "")
         }
         if (current) {
             ensurePlayer()
@@ -703,14 +716,15 @@ class VideoFeedCell(
             }
         })
         }
-        if (!prepared) {
+        if (!prepared || downloadWait) {
             prepare(videoPlayer ?: return, mo)
         }
     }
 
     private fun prepare(player: VideoPlayer, mo: MessageObject) {
-        if (prepared) return
+        if (prepared && !downloadWait) return
         prepared = true
+        downloadWait = false
         val media = mo.messageOwner.media
         val original = mo.getDocument()
         val file = localFile(mo, original)
@@ -726,6 +740,7 @@ class VideoFeedCell(
             try {
                 FileLoader.getInstance(currentAccount).loadFile(original, mo, FileLoader.PRIORITY_HIGH, 0)
                 buffering.visibility = View.VISIBLE
+                downloadWait = true
                 scheduleDownloadPoll(mo)
                 return
             } catch (_: Throwable) {
@@ -763,6 +778,7 @@ class VideoFeedCell(
 
     private var downloadPollRunnable: Runnable? = null
     private var downloadPollTries = 0
+    private var downloadWait = false
 
     // non-streamable videos play from the finished download; poll until the file lands
     private fun scheduleDownloadPoll(mo: MessageObject) {
@@ -774,9 +790,11 @@ class VideoFeedCell(
                 val doc = message?.getDocument()
                 if (message !== mo || !isCurrent || doc == null || downloadPollTries > 600) {
                     downloadPollRunnable = null
+                    downloadWait = false
                     if (videoPlayer?.isPlayerPrepared() != true) {
                         buffering.visibility = View.GONE
                     }
+                    if (downloadPollTries > 600) prepared = false
                     return
                 }
                 if (localFile(mo, doc) != null) {
@@ -795,6 +813,7 @@ class VideoFeedCell(
     private fun cancelDownloadPoll() {
         downloadPollRunnable?.let { AndroidUtilities.cancelRunOnUIThread(it) }
         downloadPollRunnable = null
+        downloadWait = false
     }
 
     // pick the best quality at or below maxPx; falls back to the smallest when all exceed it
@@ -917,6 +936,8 @@ class VideoFeedCell(
     }
 
     fun onPageHidden() {
+        isCurrent = false
+        manuallyPaused = false
         hideAlbumStrip()
         AndroidUtilities.cancelRunOnUIThread(hideControlsRunnable)
         if (rewinder.rewinding) rewinder.cancelRewind()

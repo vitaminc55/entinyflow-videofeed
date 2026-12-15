@@ -138,7 +138,7 @@ class VideoFeedWindow(
                 when (id) {
                     -1 -> close(true)
                     MENU_FILTER -> detachFor { base ->
-                        VideoFeedSettingsActivity().also { base.presentFragment(it) }
+                        VideoFeedSettingsActivity().also { base.presentFragment(it, false, true) }
                     }
                     MENU_REFRESH -> engine?.start()
                 }
@@ -200,6 +200,13 @@ class VideoFeedWindow(
         engine?.start()
     }
 
+    private val pendingDetachRunnable = Runnable {
+        if (!detachedForFragment || !isVisible || destroyed) return@Runnable
+        val wm = activity.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        isVisible = false
+        runCatching { wm.removeView(this) }
+    }
+
     // Temporarily remove the window so a fragment (settings, chat) can be presented on top.
     // The instance and playback state are kept; attach() puts it back.
     fun detach() {
@@ -207,13 +214,23 @@ class VideoFeedWindow(
         isVisible = false
         detachedForFragment = true
         actionBarAnimator?.cancel()
+        AndroidUtilities.cancelRunOnUIThread(pendingDetachRunnable)
         val wm = activity.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         runCatching { wm.removeView(this) }
         pauseAll()
     }
 
     fun attach() {
-        if (isVisible || destroyed) return
+        AndroidUtilities.cancelRunOnUIThread(pendingDetachRunnable)
+        if (destroyed) return
+        if (isVisible) {
+            detachedForFragment = false
+            presentedFragment = null
+            alpha = 1f
+            AndroidUtilities.cancelRunOnUIThread(reattachRunnable)
+            resumePlayback()
+            return
+        }
         val wm = activity.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         try {
             wm.addView(this, windowLayoutParams)
@@ -233,7 +250,7 @@ class VideoFeedWindow(
     val isClosed: Boolean get() = destroyed
 
     private val reattachRunnable: Runnable = Runnable {
-        if (!detachedForFragment || isVisible || destroyed) return@Runnable
+        if (!detachedForFragment || destroyed) return@Runnable
         val stack = activity.actionBarLayout?.fragmentStack
         if (stack != null) {
             val presented = presentedFragment
@@ -243,19 +260,25 @@ class VideoFeedWindow(
                 return@Runnable
             }
         }
-        AndroidUtilities.runOnUIThread(reattachRunnable, 400)
+        AndroidUtilities.runOnUIThread(reattachRunnable, 50)
     }
 
     private fun detachFor(create: (org.telegram.ui.ActionBar.BaseFragment) -> org.telegram.ui.ActionBar.BaseFragment?) {
-        detach()
-        val base = LaunchActivity.getSafeLastFragment()
-        if (base == null) {
-            attach()
+        val base = LaunchActivity.getSafeLastFragment() ?: return
+        pauseAll()
+        actionBarAnimator?.cancel()
+        baseDepth = activity.actionBarLayout?.fragmentStack?.size ?: 0
+        val created = create(base) ?: run {
+            resumePlayback()
             return
         }
-        baseDepth = activity.actionBarLayout?.fragmentStack?.size ?: 0
-        presentedFragment = create(base)
-        AndroidUtilities.runOnUIThread(reattachRunnable, 400)
+        presentedFragment = created
+        detachedForFragment = true
+        // Wait for the presented fragment (opened without slide animation) to render its first frame
+        // before removing the overlay window, avoiding a flash of the underlying home screen.
+        AndroidUtilities.cancelRunOnUIThread(pendingDetachRunnable)
+        AndroidUtilities.runOnUIThread(pendingDetachRunnable, 80)
+        AndroidUtilities.runOnUIThread(reattachRunnable, 120)
     }
 
     fun close(animated: Boolean) {
@@ -266,6 +289,7 @@ class VideoFeedWindow(
         detachedForFragment = false
         if (active === this) active = null
         actionBarAnimator?.cancel()
+        AndroidUtilities.cancelRunOnUIThread(pendingDetachRunnable)
         AndroidUtilities.cancelRunOnUIThread(reattachRunnable)
         val wm = activity.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         if (wasAttached && animated) {
@@ -477,7 +501,7 @@ class VideoFeedWindow(
                 if (org.telegram.messenger.MessagesController.getInstance(currentAccount)
                         .checkCanOpenChat(args, fragment)
                 ) {
-                    fragment.presentFragment(chat)
+                    fragment.presentFragment(chat, false, true)
                     chat
                 } else {
                     null
