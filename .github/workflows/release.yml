@@ -1,8 +1,17 @@
 name: Release plugin
 
 on:
-  push:
-    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: 'Version bump (ignored when version is set)'
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+      version:
+        description: 'Explicit version, e.g. 0.2.0 (overrides bump)'
+        type: string
+        required: false
 
 permissions:
   contents: write
@@ -14,6 +23,45 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Determine next version
+        id: ver
+        run: |
+          LATEST=$(git tag -l 'v*' --sort=-v:refname | head -n1)
+          BASE=${LATEST#v}
+          BASE=${BASE:-0.0.0}
+          if [ -n "${{ inputs.version }}" ]; then
+            NEXT="${{ inputs.version }}"
+          else
+            IFS=. read -r MA MI PA <<< "$BASE"
+            case "${{ inputs.bump }}" in
+              major) MA=$((MA + 1)); MI=0; PA=0 ;;
+              minor) MI=$((MI + 1)); PA=0 ;;
+              *)     PA=$((PA + 1)) ;;
+            esac
+            NEXT="$MA.$MI.$PA"
+          fi
+          echo "version=$NEXT" >> "$GITHUB_OUTPUT"
+          echo "Releasing v$NEXT"
+
+      - name: Sync version files
+        run: |
+          node -e "
+            const fs = require('fs')
+            const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'))
+            pkg.version = '${{ steps.ver.outputs.version }}'
+            fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2) + '\n')
+          "
+          sed -i "s/version: '[0-9][0-9.]*'/version: '${{ steps.ver.outputs.version }}'/" src/videofeed/index.ts
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json src/videofeed/index.ts
+          git commit -m "chore: release v${{ steps.ver.outputs.version }}" || true
+          git tag "v${{ steps.ver.outputs.version }}"
+          git push origin "HEAD:main" "v${{ steps.ver.outputs.version }}"
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -34,5 +82,7 @@ jobs:
       - name: Create release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: v${{ steps.ver.outputs.version }}
+          name: v${{ steps.ver.outputs.version }}
           files: dist/videofeed.inu.js
           generate_release_notes: true

@@ -54,7 +54,7 @@ pnpm check     # manifest + 类型检查
 
 - `.github/workflows/build.yml` — 每次 push/PR 运行 `pnpm build`，产出 `videofeed.inu.js` artifact
 - `.github/workflows/dex.yml` — `dex/**` 变更时在 CI 上从 Kotlin 源码重编 `feed.dex` 并自动提交回仓库；需要 classpath 快照（见下）
-- `.github/workflows/release.yml` — 推送 `v*` tag 时构建并创建 GitHub Release，附带 `videofeed.inu.js`
+- `.github/workflows/release.yml` — 手动触发（Actions → Release plugin → Run workflow）：自动在最新 `v*` tag 基础上递增版本号（patch/minor/major 或指定版本），同步 `package.json` 与插件 manifest，同步提交打 tag，构建并创建 GitHub Release 附带 `videofeed.inu.js`
 
 ### classpath 快照
 
