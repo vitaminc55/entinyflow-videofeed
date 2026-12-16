@@ -254,8 +254,11 @@ class VideoFeedWindow(
         val stack = activity.actionBarLayout?.fragmentStack
         if (stack != null) {
             val presented = presentedFragment
+            // stock marks the fragment as soon as its close animation starts,
+            // so we can cover the animation instead of flashing the screen below
+            val closing = presented != null && presented.isRemovingFromStack()
             val gone = presented == null || !stack.contains(presented)
-            if (gone && stack.size <= baseDepth) {
+            if (closing || (gone && stack.size <= baseDepth)) {
                 attach()
                 return@Runnable
             }
@@ -308,12 +311,7 @@ class VideoFeedWindow(
         VideoFeedPreloader.releaseAll(currentAccount)
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.didReceiveNewMessages)
         (ApplicationLoader.applicationContext as? android.app.Application)?.unregisterActivityLifecycleCallbacks(lifecycleCallbacks)
-        val list = listView
-        if (list != null) {
-            for (i in 0 until list.childCount) {
-                (list.getChildAt(i) as? VideoFeedCell)?.releasePlayer()
-            }
-        }
+        adapter?.cells?.forEach { it.releasePlayer() }
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -546,6 +544,7 @@ class VideoFeedWindow(
 
     private inner class FeedAdapter(private val context: Context) : RecyclerListView.SelectionAdapter() {
         private val callbacks = CellCallbacks()
+        val cells = mutableSetOf<VideoFeedCell>()
         var pageHeight = 0
 
         override fun isEnabled(holder: RecyclerView.ViewHolder): Boolean = true
@@ -553,6 +552,7 @@ class VideoFeedWindow(
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
             val cell = VideoFeedCell(context, currentAccount, null, callbacks)
+            cells.add(cell)
             cell.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, pageHeight.coerceAtLeast(1))
             return RecyclerListView.Holder(cell)
         }
