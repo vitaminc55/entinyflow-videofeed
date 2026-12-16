@@ -9,6 +9,7 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.os.Bundle
+import android.view.Choreographer
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -66,6 +67,7 @@ class VideoFeedWindow(
     private var detachedForFragment = false
     private var presentedFragment: org.telegram.ui.ActionBar.BaseFragment? = null
     private var baseDepth = 0
+    private var reattachCallback: Choreographer.FrameCallback? = null
 
     private val config get() = VideoFeedConfig.getInstance(currentAccount)
 
@@ -227,7 +229,7 @@ class VideoFeedWindow(
             detachedForFragment = false
             presentedFragment = null
             alpha = 1f
-            AndroidUtilities.cancelRunOnUIThread(reattachRunnable)
+            stopReattachPolling()
             resumePlayback()
             return
         }
@@ -243,27 +245,56 @@ class VideoFeedWindow(
         presentedFragment = null
         active = this
         alpha = 1f
-        AndroidUtilities.cancelRunOnUIThread(reattachRunnable)
+        stopReattachPolling()
         resumePlayback()
     }
 
     val isClosed: Boolean get() = destroyed
 
-    private val reattachRunnable: Runnable = Runnable {
-        if (!detachedForFragment || destroyed) return@Runnable
-        val stack = activity.actionBarLayout?.fragmentStack
-        if (stack != null) {
-            val presented = presentedFragment
-            // stock marks the fragment as soon as its close animation starts,
-            // so we can cover the animation instead of flashing the screen below
-            val closing = presented != null && presented.isRemovingFromStack()
-            val gone = presented == null || !stack.contains(presented)
-            if (closing || (gone && stack.size <= baseDepth)) {
-                attach()
-                return@Runnable
+    // Polls once per frame while detached so the window is re-added within a frame
+    // of the presented fragment's close animation starting — any slower and the
+    // screen below (home/chat list) flashes through for a few frames.
+    private fun startReattachPolling() {
+        if (reattachCallback != null || destroyed) return
+        val cb = object : Choreographer.FrameCallback {
+            override fun doFrame(frameTimeNanos: Long) {
+                if (!detachedForFragment || destroyed) {
+                    reattachCallback = null
+                    return
+                }
+                checkReattach()
+                if (detachedForFragment && !destroyed) {
+                    Choreographer.getInstance().postFrameCallback(this)
+                } else {
+                    reattachCallback = null
+                }
             }
         }
-        AndroidUtilities.runOnUIThread(reattachRunnable, 50)
+        reattachCallback = cb
+        Choreographer.getInstance().postFrameCallback(cb)
+    }
+
+    private fun stopReattachPolling() {
+        reattachCallback?.let { Choreographer.getInstance().removeFrameCallback(it) }
+        reattachCallback = null
+    }
+
+    private fun checkReattach() {
+        val actionBarLayout = activity.actionBarLayout ?: return
+        val stack = actionBarLayout.fragmentStack ?: return
+        val presented = presentedFragment
+        // stock sets removingFromStack when the slide-out close animation starts;
+        // when there is no fragment below, stock instead fades the whole
+        // ActionBarLayout out (alpha < 1 while a transition is running)
+        val closing = presented != null && (
+            presented.isRemovingFromStack() ||
+                (presented === stack.lastOrNull() &&
+                    actionBarLayout.checkTransitionAnimation() && actionBarLayout.alpha < 0.99f)
+            )
+        val gone = presented == null || !stack.contains(presented)
+        if (closing || (gone && stack.size <= baseDepth)) {
+            attach()
+        }
     }
 
     private fun detachFor(create: (org.telegram.ui.ActionBar.BaseFragment) -> org.telegram.ui.ActionBar.BaseFragment?) {
@@ -281,7 +312,7 @@ class VideoFeedWindow(
         // before removing the overlay window, avoiding a flash of the underlying home screen.
         AndroidUtilities.cancelRunOnUIThread(pendingDetachRunnable)
         AndroidUtilities.runOnUIThread(pendingDetachRunnable, 80)
-        AndroidUtilities.runOnUIThread(reattachRunnable, 120)
+        startReattachPolling()
     }
 
     fun close(animated: Boolean) {
@@ -293,7 +324,7 @@ class VideoFeedWindow(
         if (active === this) active = null
         actionBarAnimator?.cancel()
         AndroidUtilities.cancelRunOnUIThread(pendingDetachRunnable)
-        AndroidUtilities.cancelRunOnUIThread(reattachRunnable)
+        stopReattachPolling()
         val wm = activity.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         if (wasAttached && animated) {
             animate().alpha(0f).setDuration(150).withEndAction {
