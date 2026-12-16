@@ -9,6 +9,7 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.Choreographer
 import android.view.Gravity
 import android.view.KeyEvent
@@ -68,6 +69,7 @@ class VideoFeedWindow(
     private var presentedFragment: org.telegram.ui.ActionBar.BaseFragment? = null
     private var baseDepth = 0
     private var reattachCallback: Choreographer.FrameCallback? = null
+    private var attachedAt = 0L
 
     private val config get() = VideoFeedConfig.getInstance(currentAccount)
 
@@ -229,6 +231,7 @@ class VideoFeedWindow(
             detachedForFragment = false
             presentedFragment = null
             alpha = 1f
+            attachedAt = SystemClock.uptimeMillis()
             stopReattachPolling()
             resumePlayback()
             return
@@ -245,6 +248,7 @@ class VideoFeedWindow(
         presentedFragment = null
         active = this
         alpha = 1f
+        attachedAt = SystemClock.uptimeMillis()
         stopReattachPolling()
         resumePlayback()
     }
@@ -283,12 +287,13 @@ class VideoFeedWindow(
         val actionBarLayout = activity.actionBarLayout ?: return
         val stack = actionBarLayout.fragmentStack ?: return
         val presented = presentedFragment
+        val top = if (stack.isEmpty()) null else stack[stack.size - 1]
         // stock sets removingFromStack when the slide-out close animation starts;
         // when there is no fragment below, stock instead fades the whole
         // ActionBarLayout out (alpha < 1 while a transition is running)
         val closing = presented != null && (
             presented.isRemovingFromStack() ||
-                (presented === stack.lastOrNull() &&
+                (presented === top &&
                     actionBarLayout.checkTransitionAnimation() && actionBarLayout.alpha < 0.99f)
             )
         val gone = presented == null || !stack.contains(presented)
@@ -347,6 +352,9 @@ class VideoFeedWindow(
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
+            // the key-up of the back press that closed the presented fragment can
+            // land here right after reattach; swallow it instead of closing the feed
+            if (SystemClock.uptimeMillis() - attachedAt < 500) return true
             close(true)
             return true
         }
