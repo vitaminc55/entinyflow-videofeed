@@ -302,25 +302,61 @@ class VideoFeedWindow(
         }
     }
 
-    private fun detachFor(create: (org.telegram.ui.ActionBar.BaseFragment) -> org.telegram.ui.ActionBar.BaseFragment?) {
-        val base = LaunchActivity.getSafeLastFragment() ?: run {
-            BulletinFactory.of(this, null).createSimpleBulletin(R.raw.error, S.OpenFailed).show()
+    private var detachWaitCallback: Choreographer.FrameCallback? = null
+    private var detachWaitDeadline = 0L
+
+    // BaseFragment.presentFragment silently drops the request while a fragment
+    // transition or swipe is still running (e.g. the drawer is still closing
+    // right after the feed was opened), so wait for the navigation to go idle.
+    private fun awaitNavIdleThen(action: () -> Unit) {
+        val layout = activity.actionBarLayout
+        if (layout == null || !(layout.isTransitionAnimationInProgress || layout.isSwipeInProgress)) {
+            action()
             return
         }
+        detachWaitDeadline = SystemClock.elapsedRealtime() + 1500
+        val callback = object : Choreographer.FrameCallback {
+            override fun doFrame(frameTimeNanos: Long) {
+                val l = activity.actionBarLayout
+                if (destroyed || l == null ||
+                    (!(l.isTransitionAnimationInProgress || l.isSwipeInProgress) ||
+                        SystemClock.elapsedRealtime() > detachWaitDeadline)
+                ) {
+                    detachWaitCallback = null
+                    if (!destroyed) action()
+                } else {
+                    Choreographer.getInstance().postFrameCallback(this)
+                }
+            }
+        }
+        detachWaitCallback?.let { Choreographer.getInstance().removeFrameCallback(it) }
+        detachWaitCallback = callback
+        Choreographer.getInstance().postFrameCallback(callback)
+    }
+
+    private fun detachFor(create: (org.telegram.ui.ActionBar.BaseFragment) -> org.telegram.ui.ActionBar.BaseFragment?) {
+        if (detachedForFragment) return
         pauseAll()
         actionBarAnimator?.cancel()
-        baseDepth = activity.actionBarLayout?.fragmentStack?.size ?: 0
-        val created = create(base) ?: run {
-            resumePlayback()
-            return
+        awaitNavIdleThen {
+            val base = LaunchActivity.getSafeLastFragment() ?: run {
+                BulletinFactory.of(this, null).createSimpleBulletin(R.raw.error, S.OpenFailed).show()
+                resumePlayback()
+                return@awaitNavIdleThen
+            }
+            baseDepth = activity.actionBarLayout?.fragmentStack?.size ?: 0
+            val created = create(base) ?: run {
+                resumePlayback()
+                return@awaitNavIdleThen
+            }
+            presentedFragment = created
+            detachedForFragment = true
+            // Wait for the presented fragment (opened without slide animation) to render its first frame
+            // before removing the overlay window, avoiding a flash of the underlying home screen.
+            AndroidUtilities.cancelRunOnUIThread(pendingDetachRunnable)
+            AndroidUtilities.runOnUIThread(pendingDetachRunnable, 80)
+            startReattachPolling()
         }
-        presentedFragment = created
-        detachedForFragment = true
-        // Wait for the presented fragment (opened without slide animation) to render its first frame
-        // before removing the overlay window, avoiding a flash of the underlying home screen.
-        AndroidUtilities.cancelRunOnUIThread(pendingDetachRunnable)
-        AndroidUtilities.runOnUIThread(pendingDetachRunnable, 80)
-        startReattachPolling()
     }
 
     fun close(animated: Boolean) {
@@ -333,6 +369,8 @@ class VideoFeedWindow(
         actionBarAnimator?.cancel()
         AndroidUtilities.cancelRunOnUIThread(pendingDetachRunnable)
         stopReattachPolling()
+        detachWaitCallback?.let { Choreographer.getInstance().removeFrameCallback(it) }
+        detachWaitCallback = null
         val wm = activity.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         if (wasAttached && animated) {
             animate().alpha(0f).setDuration(150).withEndAction {
