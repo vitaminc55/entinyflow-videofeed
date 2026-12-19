@@ -331,30 +331,35 @@ class VideoFeedCell(
         jumpButton.setOnClickListener { message?.let(callbacks::onJump) }
         rail.addView(jumpButton, LayoutHelper.createLinear(52, 52, Gravity.CENTER_HORIZONTAL, 0, 6, 0, 6))
 
-        // widen each rail button's touch target by 8dp on every side; a plain
-        // TouchDelegate only supports one child, so forward by hit rect instead
-        rail.post {
-            val pad = railPad.toInt()
-            val targets = mutableListOf<Pair<Rect, View>>()
-            for (i in 0 until rail.childCount) {
-                val child = rail.getChildAt(i)
-                val rect = Rect()
-                child.getHitRect(rect)
-                rect.inset(-pad, -pad)
-                targets.add(rect to child)
-            }
-            rail.touchDelegate = object : TouchDelegate(Rect(), rail) {
-                override fun onTouchEvent(event: MotionEvent): Boolean {
-                    for ((rect, child) in targets) {
-                        if (rect.contains(event.x.toInt(), event.y.toInt())) {
-                            event.offsetLocation(-child.left.toFloat(), -child.top.toFloat())
-                            val handled = child.dispatchTouchEvent(event)
-                            event.offsetLocation(child.left.toFloat(), child.top.toFloat())
-                            return handled
+        // widen each rail button's touch target by 8dp on every side; hit rects are
+        // resolved lazily per event because the rail re-lays out when its bottom
+        // margin tracks bottomBar, and overlapping expansions go to the closest button
+        rail.touchDelegate = object : TouchDelegate(Rect(), rail) {
+            override fun onTouchEvent(event: MotionEvent): Boolean {
+                val x = event.x.toInt()
+                val y = event.y.toInt()
+                var best: View? = null
+                var bestDist = Int.MAX_VALUE
+                for (i in 0 until rail.childCount) {
+                    val child = rail.getChildAt(i)
+                    val rect = Rect()
+                    child.getHitRect(rect)
+                    rect.inset(-railPad.toInt(), -railPad.toInt())
+                    if (rect.contains(x, y)) {
+                        val dx = x - rect.centerX()
+                        val dy = y - rect.centerY()
+                        val dist = dx * dx + dy * dy
+                        if (dist < bestDist) {
+                            bestDist = dist
+                            best = child
                         }
                     }
-                    return false
                 }
+                val child = best ?: return false
+                event.offsetLocation(-child.left.toFloat(), -child.top.toFloat())
+                val handled = child.dispatchTouchEvent(event)
+                event.offsetLocation(child.left.toFloat(), child.top.toFloat())
+                return handled
             }
         }
 

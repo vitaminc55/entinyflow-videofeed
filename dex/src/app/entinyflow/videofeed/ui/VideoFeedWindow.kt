@@ -303,7 +303,10 @@ class VideoFeedWindow(
     }
 
     private fun detachFor(create: (org.telegram.ui.ActionBar.BaseFragment) -> org.telegram.ui.ActionBar.BaseFragment?) {
-        val base = LaunchActivity.getSafeLastFragment() ?: return
+        val base = LaunchActivity.getSafeLastFragment() ?: run {
+            BulletinFactory.of(this, null).createSimpleBulletin(R.raw.error, S.OpenFailed).show()
+            return
+        }
         pauseAll()
         actionBarAnimator?.cancel()
         baseDepth = activity.actionBarLayout?.fragmentStack?.size ?: 0

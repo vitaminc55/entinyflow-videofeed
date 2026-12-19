@@ -64,4 +64,6 @@ object S {
     val Quality1080 get() = pick("Up to 1080p", "До 1080p", "1080P 及以下")
     val Quality720 get() = pick("Up to 720p", "До 720p", "720P 及以下")
     val Quality480 get() = pick("Up to 480p", "До 480p", "480P 及以下")
+
+    val OpenFailed get() = pick("Can't open this chat right now", "Наразі не вдається відкрити цей чат", "暂时无法打开该聊天")
 }
