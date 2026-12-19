@@ -50,6 +50,9 @@ class VideoFeedEngine private constructor(val currentAccount: Int) : Notificatio
     private val REFILL_THRESHOLD = 25
     private val FIRST_DEAL_POOL = 600
     private val FIRST_DEAL_TIMEOUT_MS = 8000L
+    // cap retained candidates — the pool otherwise grows with every accepted video
+    // in every scanned dialog and was a major contributor to heap exhaustion
+    private val POOL_CAP = 1200
 
     companion object {
         private val instances = LongSparseArray<VideoFeedEngine>()
@@ -106,6 +109,7 @@ class VideoFeedEngine private constructor(val currentAccount: Int) : Notificatio
         generation++
         pagesInFlight = 0
         inFlight.clear()
+        ConnectionsManager.getInstance(currentAccount).cancelRequestsForGuid(classGuid)
         AndroidUtilities.cancelRunOnUIThread(dealCheckRunnable)
     }
 
@@ -191,6 +195,7 @@ class VideoFeedEngine private constructor(val currentAccount: Int) : Notificatio
             if (!accepts(mo, dialogId, snap)) continue
             val key = feedKey(dialogId, mo.id)
             if (pool.containsKey(key) || inFeed.contains(key)) continue
+            if (pool.size >= POOL_CAP) continue
             pool[key] = mo
             accepted++
         }

@@ -16,6 +16,7 @@ import android.view.ScaleGestureDetector
 import android.view.TextureView
 import android.view.TouchDelegate
 import android.view.View
+import android.view.ViewConfiguration
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -292,15 +293,15 @@ class VideoFeedCell(
         addView(rail, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT.toFloat(), LayoutHelper.WRAP_CONTENT.toFloat(), Gravity.END or Gravity.BOTTOM, 0f, 0f, 12f, 150f))
 
         likeButton = railButton(R.drawable.msg_fave)
-        likeButton.setOnClickListener { message?.let(callbacks::onLike) }
+        armManualClick(likeButton) { message?.let(callbacks::onLike) }
         rail.addView(likeButton, LayoutHelper.createLinear(52, 52, Gravity.CENTER_HORIZONTAL, 0, 6, 0, 6))
 
         shareButton = railButton(R.drawable.media_share)
-        shareButton.setOnClickListener { message?.let(callbacks::onShare) }
+        armManualClick(shareButton) { message?.let(callbacks::onShare) }
         rail.addView(shareButton, LayoutHelper.createLinear(52, 52, Gravity.CENTER_HORIZONTAL, 0, 6, 0, 6))
 
         muteButton = railButton(R.drawable.media_mute)
-        muteButton.setOnClickListener {
+        armManualClick(muteButton) {
             val muted = !callbacks.isMuted()
             callbacks.onMuteChanged(muted)
             applyMute(muted)
@@ -317,7 +318,7 @@ class VideoFeedCell(
             setColor(ColorUtils.setAlphaComponent(Color.BLACK, 60))
         }
         speedButton.setPadding(AndroidUtilities.dp(6f), AndroidUtilities.dp(4f), AndroidUtilities.dp(6f), AndroidUtilities.dp(4f))
-        speedButton.setOnClickListener {
+        armManualClick(speedButton) {
             val speeds = floatArrayOf(0.5f, 1f, 1.5f, 2f)
             var cur = speeds.indexOfFirst { kotlin.math.abs(it - playbackSpeed) < 0.01f }
             if (cur < 0) cur = 1
@@ -328,7 +329,7 @@ class VideoFeedCell(
         rail.addView(speedButton, LayoutHelper.createLinear(52, 52, Gravity.CENTER_HORIZONTAL, 0, 6, 0, 6))
 
         jumpButton = railButton(R.drawable.filled_open_message)
-        jumpButton.setOnClickListener { message?.let(callbacks::onJump) }
+        armManualClick(jumpButton) { message?.let(callbacks::onJump) }
         rail.addView(jumpButton, LayoutHelper.createLinear(52, 52, Gravity.CENTER_HORIZONTAL, 0, 6, 0, 6))
 
         // widen each rail button's touch target by 8dp on every side; hit rects are
@@ -535,6 +536,49 @@ class VideoFeedCell(
         zoomTx = 0f
         zoomTy = 0f
         applyZoom()
+    }
+
+    // The framework occasionally drops the click after a complete tap (the press
+    // state gets cancelled by a mid-gesture rebind/layout pass), so if the system
+    // didn't consume the tap in time we re-issue performClick ourselves.
+    private fun armManualClick(v: View, onTap: () -> Unit) {
+        var armed = false
+        var consumed = false
+        var downX = 0f
+        var downY = 0f
+        val slop = ViewConfiguration.get(v.context).scaledTouchSlop.toFloat()
+        v.setOnTouchListener { view, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    armed = true
+                    consumed = false
+                    downX = ev.x
+                    downY = ev.y
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (kotlin.math.abs(ev.x - downX) > slop || kotlin.math.abs(ev.y - downY) > slop) armed = false
+                }
+                MotionEvent.ACTION_UP -> {
+                    val ok = armed &&
+                        ev.x >= 0f && ev.y >= 0f && ev.x < view.width && ev.y < view.height
+                    armed = false
+                    if (ok) {
+                        view.postDelayed({
+                            if (!consumed) {
+                                consumed = true
+                                view.performClick()
+                            }
+                        }, 120)
+                    }
+                }
+                MotionEvent.ACTION_CANCEL -> armed = false
+            }
+            false
+        }
+        v.setOnClickListener {
+            consumed = true
+            onTap()
+        }
     }
 
     private fun railButton(res: Int): ImageView {

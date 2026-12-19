@@ -392,6 +392,9 @@ class VideoFeedWindow(
     }
 
     private fun release() {
+        // stop the background media scan too — setListener alone left it running
+        // (and retaining pool entries) after the feed was closed
+        engine?.stop()
         engine?.setListener(null)
         VideoFeedPreloader.releaseAll(currentAccount)
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.didReceiveNewMessages)
