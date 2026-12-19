@@ -3,7 +3,7 @@ import feedDex from '../assets/feed.dex'
 export const manifest = {
   id: 'app.entinyflow.videofeed',
   name: 'Video Feed',
-  version: '0.1.2',
+  version: '0.1.3',
   description: {
     en: 'A TikTok-style vertical video feed built from the videos in your groups and channels',
     uk: 'Стрічка відео у стилі TikTok з відео ваших груп і каналів',
