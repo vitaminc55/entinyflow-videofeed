@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.Typeface
@@ -13,6 +14,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.TextureView
+import android.view.TouchDelegate
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -282,15 +284,18 @@ class VideoFeedCell(
         rail = LinearLayout(context)
         rail.orientation = LinearLayout.VERTICAL
         rail.gravity = Gravity.CENTER_HORIZONTAL
+        // padding makes room for the expanded touch rects below so they stay inside rail bounds
+        val railPad = AndroidUtilities.dp(8f)
+        rail.setPadding(railPad.toInt(), railPad.toInt(), railPad.toInt(), railPad.toInt())
         addView(rail, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT.toFloat(), LayoutHelper.WRAP_CONTENT.toFloat(), Gravity.END or Gravity.CENTER_VERTICAL, 0f, 0f, 12f, 0f))
 
         likeButton = railButton(R.drawable.msg_fave)
         likeButton.setOnClickListener { message?.let(callbacks::onLike) }
-        rail.addView(likeButton, LayoutHelper.createLinear(44, 44, Gravity.CENTER_HORIZONTAL, 0, 6, 0, 6))
+        rail.addView(likeButton, LayoutHelper.createLinear(52, 52, Gravity.CENTER_HORIZONTAL, 0, 6, 0, 6))
 
         shareButton = railButton(R.drawable.media_share)
         shareButton.setOnClickListener { message?.let(callbacks::onShare) }
-        rail.addView(shareButton, LayoutHelper.createLinear(44, 44, Gravity.CENTER_HORIZONTAL, 0, 6, 0, 6))
+        rail.addView(shareButton, LayoutHelper.createLinear(52, 52, Gravity.CENTER_HORIZONTAL, 0, 6, 0, 6))
 
         muteButton = railButton(R.drawable.media_mute)
         muteButton.setOnClickListener {
@@ -298,7 +303,7 @@ class VideoFeedCell(
             callbacks.onMuteChanged(muted)
             applyMute(muted)
         }
-        rail.addView(muteButton, LayoutHelper.createLinear(44, 44, Gravity.CENTER_HORIZONTAL, 0, 6, 0, 6))
+        rail.addView(muteButton, LayoutHelper.createLinear(52, 52, Gravity.CENTER_HORIZONTAL, 0, 6, 0, 6))
 
         speedButton = TextView(context)
         speedButton.text = "1x"
@@ -318,11 +323,38 @@ class VideoFeedCell(
             videoPlayer?.setPlaybackSpeed(playbackSpeed)
             speedButton.text = speedLabel(playbackSpeed)
         }
-        rail.addView(speedButton, LayoutHelper.createLinear(44, 44, Gravity.CENTER_HORIZONTAL, 0, 6, 0, 6))
+        rail.addView(speedButton, LayoutHelper.createLinear(52, 52, Gravity.CENTER_HORIZONTAL, 0, 6, 0, 6))
 
         jumpButton = railButton(R.drawable.filled_open_message)
         jumpButton.setOnClickListener { message?.let(callbacks::onJump) }
-        rail.addView(jumpButton, LayoutHelper.createLinear(44, 44, Gravity.CENTER_HORIZONTAL, 0, 6, 0, 6))
+        rail.addView(jumpButton, LayoutHelper.createLinear(52, 52, Gravity.CENTER_HORIZONTAL, 0, 6, 0, 6))
+
+        // widen each rail button's touch target by 8dp on every side; a plain
+        // TouchDelegate only supports one child, so forward by hit rect instead
+        rail.post {
+            val pad = railPad.toInt()
+            val targets = mutableListOf<Pair<Rect, View>>()
+            for (i in 0 until rail.childCount) {
+                val child = rail.getChildAt(i)
+                val rect = Rect()
+                child.getHitRect(rect)
+                rect.inset(-pad, -pad)
+                targets.add(rect to child)
+            }
+            rail.touchDelegate = object : TouchDelegate(Rect(), rail) {
+                override fun onTouchEvent(event: MotionEvent): Boolean {
+                    for ((rect, child) in targets) {
+                        if (rect.contains(event.x.toInt(), event.y.toInt())) {
+                            event.offsetLocation(-child.left.toFloat(), -child.top.toFloat())
+                            val handled = child.dispatchTouchEvent(event)
+                            event.offsetLocation(child.left.toFloat(), child.top.toFloat())
+                            return handled
+                        }
+                    }
+                    return false
+                }
+            }
+        }
 
         val speedHost = object : View(context) {
             override fun onDraw(canvas: Canvas) {
@@ -731,6 +763,8 @@ class VideoFeedCell(
         if (file != null) {
             try {
                 player.preparePlayer(android.net.Uri.fromFile(file), "other", FileLoader.PRIORITY_HIGH, 0L)
+                // ExoPlayer only exists after preparePlayer; setMute before that is a no-op
+                player.setMute(callbacks.isMuted())
                 return
             } catch (_: Throwable) {
             }
@@ -761,12 +795,14 @@ class VideoFeedCell(
                 val saved = VideoPlayer.getSavedQuality(qualities, mo)
                 val selected = if (maxPx <= 0) saved else pickFeedQuality(qualities, maxPx.toLong(), saved)
                 player.preparePlayer(qualities, selected)
+                player.setMute(callbacks.isMuted())
                 return
             }
             if (original != null) {
                 val uri = FileStreamLoadOperation.prepareUri(currentAccount, original, mo)
                 if (uri != null) {
                     player.preparePlayer(uri, "other", FileLoader.PRIORITY_HIGH, 0L)
+                    player.setMute(callbacks.isMuted())
                     return
                 }
             }
