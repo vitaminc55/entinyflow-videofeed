@@ -228,7 +228,6 @@ class VideoFeedWindow(
     fun attach() {
         AndroidUtilities.cancelRunOnUIThread(pendingDetachRunnable)
         if (destroyed) return
-        android.util.Log.i("VideoFeed", "attach() isVisible=$isVisible detached=$detachedForFragment presented=${presentedFragment?.javaClass?.simpleName}")
         if (isVisible) {
             detachedForFragment = false
             presentedFragment = null
@@ -316,7 +315,6 @@ class VideoFeedWindow(
             action()
             return
         }
-        android.util.Log.i("VideoFeed", "detachFor: nav busy, waiting (transition=${layout.isTransitionAnimationInProgress} swipe=${layout.isSwipeInProgress})")
         detachWaitDeadline = SystemClock.elapsedRealtime() + 1500
         val callback = object : Choreographer.FrameCallback {
             override fun doFrame(frameTimeNanos: Long) {
@@ -326,10 +324,7 @@ class VideoFeedWindow(
                         SystemClock.elapsedRealtime() > detachWaitDeadline)
                 ) {
                     detachWaitCallback = null
-                    if (!destroyed) {
-                        android.util.Log.i("VideoFeed", "detachFor: nav idle, proceeding")
-                        action()
-                    }
+                    if (!destroyed) action()
                 } else {
                     Choreographer.getInstance().postFrameCallback(this)
                 }
@@ -346,14 +341,12 @@ class VideoFeedWindow(
         actionBarAnimator?.cancel()
         awaitNavIdleThen {
             val base = LaunchActivity.getSafeLastFragment() ?: run {
-                android.util.Log.w("VideoFeed", "detachFor: no safe fragment")
                 BulletinFactory.of(this, null).createSimpleBulletin(R.raw.error, S.OpenFailed).show()
                 resumePlayback()
                 return@awaitNavIdleThen
             }
             baseDepth = activity.actionBarLayout?.fragmentStack?.size ?: 0
             val created = create(base) ?: run {
-                android.util.Log.w("VideoFeed", "detachFor: create returned null")
                 resumePlayback()
                 return@awaitNavIdleThen
             }
@@ -573,7 +566,6 @@ class VideoFeedWindow(
         }
 
         override fun onJump(message: MessageObject) {
-            android.util.Log.i("VideoFeed", "onJump fired id=${message.id} dialog=${message.getDialogId()}")
             val peer = message.messageOwner.peer_id
             val args = Bundle()
             if (peer != null && peer.channel_id != 0L) {
@@ -593,9 +585,7 @@ class VideoFeedWindow(
                     if (org.telegram.messenger.MessagesController.getInstance(currentAccount)
                             .checkCanOpenChat(args, fragment)
                     ) {
-                        val ok = fragment.presentFragment(chat, false, true)
-                        android.util.Log.i("VideoFeed", "onJump: presentFragment=$ok frag=${fragment.javaClass.simpleName}")
-                        if (ok) {
+                        if (fragment.presentFragment(chat, false, true)) {
                             chat
                         } else if (++attempts < 6) {
                             // transient veto (nav still settling, delegate busy) — retry shortly
@@ -605,7 +595,6 @@ class VideoFeedWindow(
                             null
                         }
                     } else {
-                        android.util.Log.w("VideoFeed", "onJump: checkCanOpenChat=false")
                         null
                     }
                 }
