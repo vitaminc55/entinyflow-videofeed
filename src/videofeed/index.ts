@@ -40,7 +40,6 @@ inu.registerGlobalAction({
     try {
       ensureDex()
       const plugin = inu.jvm.cls('app.entinyflow.videofeed.FeedPlugin')
-      plugin.callStatic('init', ctx.account.id)
       plugin.callStatic('open', ctx.account.id)
     } catch (e) {
       console.error('videofeed: failed to open', e)

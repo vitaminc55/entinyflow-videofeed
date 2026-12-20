@@ -22,7 +22,6 @@ import android.widget.TextView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.PagerSnapHelper
 import androidx.recyclerview.widget.RecyclerView
-import app.entinyflow.videofeed.FeedBookmarks
 import app.entinyflow.videofeed.S
 import app.entinyflow.videofeed.helpers.VideoFeedConfig
 import app.entinyflow.videofeed.helpers.VideoFeedEngine
@@ -544,23 +543,6 @@ class VideoFeedWindow(
     override fun didReceivedNotification(id: Int, account: Int, vararg args: Any?) {}
 
     private inner class CellCallbacks : VideoFeedCell.Callbacks {
-        override fun onLike(message: MessageObject) {
-            val dialogId = message.getDialogId()
-            val result = FeedBookmarks.toggle(currentAccount, dialogId, listOf(message.id))
-            val text = when (result) {
-                FeedBookmarks.Result.ADDED -> S.BookmarkAdded
-                FeedBookmarks.Result.REMOVED -> S.BookmarkRemoved
-                FeedBookmarks.Result.LIMIT -> S.fmt(S.BookmarksLimit, FeedBookmarks.MAX_PER_CHAT)
-            }
-            val bulletin = when (result) {
-                FeedBookmarks.Result.LIMIT -> BulletinFactory.of(this@VideoFeedWindow, null).createSimpleBulletin(R.raw.error, text)
-                FeedBookmarks.Result.ADDED -> BulletinFactory.of(this@VideoFeedWindow, null).createSimpleBulletin(R.raw.saved_messages, text)
-                FeedBookmarks.Result.REMOVED -> BulletinFactory.of(this@VideoFeedWindow, null).createSimpleBulletin(R.raw.ic_delete, text)
-            }
-            bulletin.show()
-            findCell(currentPosition)?.refreshLikeState()
-        }
-
         override fun onShare(message: MessageObject) {
             ShareAlert.createShareAlert(activity, message, null, false, null, false).show()
         }

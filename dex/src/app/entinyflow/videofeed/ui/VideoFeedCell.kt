@@ -23,7 +23,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
 import androidx.media3.common.C
-import app.entinyflow.videofeed.FeedBookmarks
 import app.entinyflow.videofeed.J
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.DialogObject
@@ -61,7 +60,6 @@ class VideoFeedCell(
 ) : FrameLayout(context) {
 
     interface Callbacks {
-        fun onLike(message: MessageObject)
         fun onShare(message: MessageObject)
         fun onJump(message: MessageObject)
         fun onMuteChanged(muted: Boolean)
@@ -116,7 +114,6 @@ class VideoFeedCell(
         pendingSwitch = null
         target?.let(callbacks::onSwitchTo)
     }
-    private val likeButton: ImageView
     private val shareButton: ImageView
     private val muteButton: ImageView
     private val jumpButton: ImageView
@@ -289,10 +286,6 @@ class VideoFeedCell(
         val railPad = AndroidUtilities.dp(8f)
         rail.setPadding(railPad.toInt(), railPad.toInt(), railPad.toInt(), railPad.toInt())
         addView(rail, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT.toFloat(), LayoutHelper.WRAP_CONTENT.toFloat(), Gravity.END or Gravity.CENTER_VERTICAL, 0f, 0f, 12f, 0f))
-
-        likeButton = railButton(R.drawable.msg_fave)
-        armManualClick(likeButton) { message?.let(callbacks::onLike) }
-        rail.addView(likeButton, LayoutHelper.createLinear(52, 52, Gravity.CENTER_HORIZONTAL, 0, 6, 0, 6))
 
         shareButton = railButton(R.drawable.media_share)
         armManualClick(shareButton) { message?.let(callbacks::onShare) }
@@ -627,7 +620,6 @@ class VideoFeedCell(
         captionLabel.text = caption
         captionLabel.visibility = if (caption.isEmpty()) View.GONE else View.VISIBLE
 
-        likeButton.setColorFilter(if (FeedBookmarks.isBookmarked(currentAccount, mo.getDialogId(), mo.id)) Color.rgb(255, 90, 120) else Color.WHITE)
         applyMute(callbacks.isMuted())
         playbackSpeed = 1f
         speedButton.text = speedLabel(1f)
@@ -1056,14 +1048,6 @@ class VideoFeedCell(
     }
 
     fun isPlayerActive(): Boolean = videoPlayer?.isPlaying() == true
-
-    fun refreshLikeState() {
-        val mo = message ?: return
-        likeButton.setColorFilter(
-            if (FeedBookmarks.isBookmarked(currentAccount, mo.getDialogId(), mo.id))
-                Color.rgb(255, 90, 120) else Color.WHITE
-        )
-    }
 
     private fun speedLabel(speed: Float): String {
         return if (kotlin.math.abs(speed - speed.toInt()) < 0.01f) "${speed.toInt()}x" else "${speed}x"

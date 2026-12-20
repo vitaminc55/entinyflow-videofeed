@@ -22,10 +22,6 @@ object S {
     val Empty get() = pick("No videos found in your chats yet.", "У ваших чатах поки немає відео.", "你的聊天中暂无视频。")
     val Exhausted get() = pick("You have seen all available videos.", "Ви переглянули всі доступні відео.", "已看完所有可用视频。")
 
-    val BookmarkAdded get() = pick("Added to bookmarks", "Додано до закладок", "已加入书签")
-    val BookmarkRemoved get() = pick("Bookmark removed", "Закладку видалено", "已取消书签")
-    val BookmarksLimit get() = pick("Bookmark limit reached (%1${'$'}d per chat)", "Досягнуто ліміту закладок (%1${'$'}d на чат)", "已达书签上限（每个聊天 %1${'$'}d 个）")
-
     val Sources get() = pick("Sources", "Джерела", "视频源")
     val SourcesPick get() = pick("Select sources", "Вибрати джерела", "选择视频源")
     val SourcesAll get() = pick("All groups and channels", "Усі групи та канали", "所有群组和频道")
