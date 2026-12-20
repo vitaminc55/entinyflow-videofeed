@@ -815,7 +815,7 @@ class VideoFeedCell(
             try {
                 player.preparePlayer(android.net.Uri.fromFile(file), "other", FileLoader.PRIORITY_HIGH, 0L)
                 // ExoPlayer only exists after preparePlayer; setMute before that is a no-op
-                player.setMute(callbacks.isMuted())
+                applyMute(callbacks.isMuted())
                 return
             } catch (_: Throwable) {
             }
@@ -846,14 +846,14 @@ class VideoFeedCell(
                 val saved = VideoPlayer.getSavedQuality(qualities, mo)
                 val selected = if (maxPx <= 0) saved else pickFeedQuality(qualities, maxPx.toLong(), saved)
                 player.preparePlayer(qualities, selected)
-                player.setMute(callbacks.isMuted())
+                applyMute(callbacks.isMuted())
                 return
             }
             if (original != null) {
                 val uri = FileStreamLoadOperation.prepareUri(currentAccount, original, mo)
                 if (uri != null) {
                     player.preparePlayer(uri, "other", FileLoader.PRIORITY_HIGH, 0L)
-                    player.setMute(callbacks.isMuted())
+                    applyMute(callbacks.isMuted())
                     return
                 }
             }
@@ -1016,6 +1016,10 @@ class VideoFeedCell(
 
     fun onPageShown() {
         isCurrent = true
+        // re-assert the global mute state: the icon is only synced in bind()/tap,
+        // while the player volume is (re)applied at every prepare — either side
+        // can go stale when mute is toggled while this cell sits off-screen
+        applyMute(callbacks.isMuted())
         message?.let { callbacks.onShown(it) }
         showAlbumStrip()
         play()
