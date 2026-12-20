@@ -288,9 +288,7 @@ class VideoFeedCell(
         // padding makes room for the expanded touch rects below so they stay inside rail bounds
         val railPad = AndroidUtilities.dp(8f)
         rail.setPadding(railPad.toInt(), railPad.toInt(), railPad.toInt(), railPad.toInt())
-        // bottom-anchored above the caption/seek bar so the buttons sit in the
-        // thumb-reachable zone; onLayout keeps the gap in sync with bottomBar
-        addView(rail, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT.toFloat(), LayoutHelper.WRAP_CONTENT.toFloat(), Gravity.END or Gravity.BOTTOM, 0f, 0f, 12f, 150f))
+        addView(rail, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT.toFloat(), LayoutHelper.WRAP_CONTENT.toFloat(), Gravity.END or Gravity.CENTER_VERTICAL, 0f, 0f, 12f, 0f))
 
         likeButton = railButton(R.drawable.msg_fave)
         armManualClick(likeButton) { message?.let(callbacks::onLike) }
@@ -1082,15 +1080,6 @@ class VideoFeedCell(
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.onLayout(changed, left, top, right, bottom)
-        val rp = rail.layoutParams as? FrameLayout.LayoutParams
-        if (rp != null) {
-            val stripH = if (albumStrip.visibility == View.VISIBLE) albumStrip.height else 0
-            val want = height - bottomBar.top + stripH + AndroidUtilities.dp(8f)
-            if (rp.bottomMargin != want) {
-                rp.bottomMargin = want
-                rail.layoutParams = rp
-            }
-        }
         val lp = albumStrip.layoutParams as? FrameLayout.LayoutParams ?: return
         val want = height - bottomBar.top
         if (lp.bottomMargin != want) {
