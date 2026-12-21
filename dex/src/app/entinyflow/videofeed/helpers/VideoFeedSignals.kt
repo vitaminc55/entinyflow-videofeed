@@ -20,9 +20,12 @@ object VideoFeedSignals {
     @JvmStatic
     fun markShown(account: Int, dialogId: Long, msgId: Int) {
         val p = prefs(account)
-        p.edit().putLong("seen_" + key(dialogId, msgId), System.currentTimeMillis()).apply()
-        val seenCount = p.getInt("seen_count", 0) + 1
-        p.edit().putInt("seen_count", seenCount).apply()
+        val seenKey = "seen_" + key(dialogId, msgId)
+        val isNew = !p.contains(seenKey)
+        val seenCount = p.getInt("seen_count", 0) + if (isNew) 1 else 0
+        val editor = p.edit().putLong(seenKey, System.currentTimeMillis())
+        if (isNew) editor.putInt("seen_count", seenCount)
+        editor.apply()
         if (seenCount > MAX_SEEN_KEYS) pruneSeen(account)
     }
 
@@ -31,14 +34,28 @@ object VideoFeedSignals {
         val all = p.all
         val cutoff = System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000
         val editor = p.edit()
-        var removed = 0
+        val remaining = ArrayList<Pair<String, Long>>()
         for ((k, v) in all) {
-            if (k.startsWith("seen_") && v is Long && v < cutoff) {
-                editor.remove(k)
-                removed++
+            if (k.startsWith("seen_") && v is Long) {
+                if (v < cutoff) {
+                    editor.remove(k)
+                } else {
+                    remaining.add(k to v)
+                }
             }
         }
-        editor.putInt("seen_count", (all.size - removed).coerceAtLeast(0)).apply()
+        // If more than MAX_SEEN_KEYS were watched within the last 7 days, evict oldest entries
+        // down to half capacity so pruning does not trigger on every subsequent swipe.
+        var kept = remaining.size
+        if (remaining.size > MAX_SEEN_KEYS) {
+            remaining.sortBy { it.second }
+            val dropCount = remaining.size - MAX_SEEN_KEYS / 2
+            for (i in 0 until dropCount) {
+                editor.remove(remaining[i].first)
+            }
+            kept = remaining.size - dropCount
+        }
+        editor.putInt("seen_count", kept.coerceAtLeast(0)).apply()
     }
 
     fun clear(account: Int) {

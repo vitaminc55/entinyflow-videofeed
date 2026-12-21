@@ -23,6 +23,15 @@ class VideoFeedSettingsActivity : FeedSettingsPage() {
         listView?.adapter?.update(true)
     }
 
+    override fun finishFragment(animated: Boolean): Boolean {
+        val win = app.entinyflow.videofeed.ui.VideoFeedWindow.active
+        if (win != null && !win.isClosed) {
+            win.attach()
+            return super.finishFragment(false)
+        }
+        return super.finishFragment(animated)
+    }
+
     override fun fillItems(items: ArrayList<UItem>, adapter: UniversalAdapter) {
         val snap = config.snapshot()
 

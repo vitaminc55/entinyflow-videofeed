@@ -25,6 +25,13 @@ object VideoFeedAlbum {
     private val cache = object : LinkedHashMap<String, ArrayList<MessageObject>?>() {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ArrayList<MessageObject>?>?) = size > MAX_CACHE
     }
+
+    @JvmStatic
+    fun clearCache() {
+        synchronized(this) {
+            cache.clear()
+        }
+    }
     private val loading = HashSet<String>()
     private val pending = HashMap<String, MutableList<(ArrayList<MessageObject>?) -> Unit>>()
     private val executor = Executors.newSingleThreadExecutor()

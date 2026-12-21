@@ -61,6 +61,7 @@ class VideoFeedWindow(
     private var muted = true
     private var currentPosition = 0
     private var isVisible = false
+    private var windowAdded = false
     private var isActionBarVisible = false
     private var actionBarAnimator: AnimatorSet? = null
     private var destroyed = false
@@ -193,8 +194,15 @@ class VideoFeedWindow(
             return
         }
         isVisible = true
+        windowAdded = true
+        visibility = View.VISIBLE
         alpha = 0f
-        animate().alpha(1f).setDuration(180).start()
+        scaleX = 0.98f
+        scaleY = 0.98f
+        animate().alpha(1f).scaleX(1f).scaleY(1f)
+            .setDuration(200)
+            .setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT)
+            .start()
         active = this
 
         engine = VideoFeedEngine.getInstance(currentAccount)
@@ -204,50 +212,95 @@ class VideoFeedWindow(
         engine?.start()
     }
 
-    private val pendingDetachRunnable = Runnable {
-        if (!detachedForFragment || !isVisible || destroyed) return@Runnable
-        val wm = activity.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        isVisible = false
-        runCatching { wm.removeView(this) }
+    private fun setOverlayInteractive(interactive: Boolean) {
+        if (!windowAdded) return
+        val passFlags = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        val newFlags = if (interactive) {
+            windowLayoutParams.flags and passFlags.inv()
+        } else {
+            windowLayoutParams.flags or passFlags
+        }
+        if (newFlags != windowLayoutParams.flags) {
+            windowLayoutParams.flags = newFlags
+            val wm = activity.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            runCatching { wm.updateViewLayout(this, windowLayoutParams) }
+        }
     }
 
-    // Temporarily remove the window so a fragment (settings, chat) can be presented on top.
-    // The instance and playback state are kept; attach() puts it back.
+    private val pendingDetachRunnable = Runnable {
+        if (!detachedForFragment || destroyed) return@Runnable
+        isVisible = false
+        setOverlayInteractive(false)
+        animate().cancel()
+        animate()
+            .alpha(0f)
+            .scaleX(1.02f)
+            .scaleY(1.02f)
+            .setDuration(180)
+            .setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT)
+            .withEndAction {
+                if (detachedForFragment && !isVisible && !destroyed) {
+                    visibility = View.INVISIBLE
+                }
+            }
+            .start()
+    }
+
+    // Keep the window attached to WindowManager (hidden + non-interactive) so returning from
+    // Settings/Chat does not incur a 1-3 frame Surface recreation delay that flashes the home screen.
     fun detach() {
         if (!isVisible || destroyed) return
         isVisible = false
         detachedForFragment = true
         actionBarAnimator?.cancel()
         AndroidUtilities.cancelRunOnUIThread(pendingDetachRunnable)
-        val wm = activity.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        runCatching { wm.removeView(this) }
+        animate().cancel()
+        setOverlayInteractive(false)
+        alpha = 0f
+        visibility = View.INVISIBLE
         pauseAll()
     }
 
     fun attach() {
         AndroidUtilities.cancelRunOnUIThread(pendingDetachRunnable)
         if (destroyed) return
-        if (isVisible) {
-            detachedForFragment = false
-            presentedFragment = null
-            alpha = 1f
-            attachedAt = SystemClock.uptimeMillis()
-            stopReattachPolling()
-            resumePlayback()
-            return
-        }
-        val wm = activity.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        try {
-            wm.addView(this, windowLayoutParams)
-        } catch (e: Exception) {
-            org.telegram.messenger.FileLog.e(e)
-            return
+        val wasDetached = detachedForFragment || !isVisible
+        if (!windowAdded) {
+            val wm = activity.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            try {
+                windowLayoutParams.flags = windowLayoutParams.flags and
+                    (WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE).inv()
+                wm.addView(this, windowLayoutParams)
+                windowAdded = true
+            } catch (e: Exception) {
+                org.telegram.messenger.FileLog.e(e)
+                return
+            }
+        } else {
+            setOverlayInteractive(true)
         }
         isVisible = true
         detachedForFragment = false
         presentedFragment = null
         active = this
-        alpha = 1f
+        visibility = View.VISIBLE
+        animate().cancel()
+        if (wasDetached && alpha < 0.99f) {
+            scaleX = 1.02f
+            scaleY = 1.02f
+            animate()
+                .alpha(1f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(180)
+                .setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT)
+                .start()
+        } else {
+            alpha = 1f
+            scaleX = 1f
+            scaleY = 1f
+        }
         attachedAt = SystemClock.uptimeMillis()
         stopReattachPolling()
         resumePlayback()
@@ -351,10 +404,10 @@ class VideoFeedWindow(
             }
             presentedFragment = created
             detachedForFragment = true
-            // Wait for the presented fragment (opened without slide animation) to render its first frame
-            // before removing the overlay window, avoiding a flash of the underlying home screen.
+            // Wait briefly for the presented fragment (opened without slide animation) to render its
+            // first frame underneath, then smoothly fade/hide the overlay window without flashing home.
             AndroidUtilities.cancelRunOnUIThread(pendingDetachRunnable)
-            AndroidUtilities.runOnUIThread(pendingDetachRunnable, 80)
+            AndroidUtilities.runOnUIThread(pendingDetachRunnable, 50)
             startReattachPolling()
         }
     }
@@ -373,12 +426,26 @@ class VideoFeedWindow(
         detachWaitCallback = null
         val wm = activity.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         if (wasAttached && animated) {
-            animate().alpha(0f).setDuration(150).withEndAction {
-                runCatching { wm.removeView(this@VideoFeedWindow) }
-                release()
-            }.start()
+            animate().cancel()
+            animate()
+                .alpha(0f)
+                .scaleX(0.98f)
+                .scaleY(0.98f)
+                .setDuration(180)
+                .setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT)
+                .withEndAction {
+                    if (windowAdded) {
+                        windowAdded = false
+                        runCatching { wm.removeView(this@VideoFeedWindow) }
+                    }
+                    release()
+                }
+                .start()
         } else {
-            runCatching { wm.removeView(this) }
+            if (windowAdded) {
+                windowAdded = false
+                runCatching { wm.removeView(this) }
+            }
             release()
         }
     }
@@ -389,6 +456,7 @@ class VideoFeedWindow(
         engine?.stop()
         engine?.setListener(null)
         VideoFeedPreloader.releaseAll(currentAccount)
+        app.entinyflow.videofeed.helpers.VideoFeedAlbum.clearCache()
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.didReceiveNewMessages)
         (ApplicationLoader.applicationContext as? android.app.Application)?.unregisterActivityLifecycleCallbacks(lifecycleCallbacks)
         adapter?.cells?.forEach { it.releasePlayer() }
@@ -513,19 +581,41 @@ class VideoFeedWindow(
         cell?.play()
     }
 
+    private fun updateEmptyLoadingState() {
+        val empty = (engine?.size() ?: 0) == 0
+        val scanning = engine?.isScanning() == true
+        emptyView?.visibility = if (empty && !scanning) View.VISIBLE else View.GONE
+        loadingView?.visibility = if (empty && scanning) View.VISIBLE else View.GONE
+    }
+
     override fun onFeedUpdated(reset: Boolean) {
         AndroidUtilities.runOnUIThread {
             adapter?.notifyDataSetChanged()
-            val empty = (engine?.size() ?: 0) == 0
-            val scanning = engine?.isScanning() == true
-            emptyView?.visibility = if (empty && !scanning) View.VISIBLE else View.GONE
-            loadingView?.visibility = if (empty && scanning) View.VISIBLE else View.GONE
+            updateEmptyLoadingState()
             if (reset) {
                 currentPosition = 0
                 listView?.scrollToPosition(0)
                 notifyShown(0)
             } else {
                 settle()
+            }
+        }
+    }
+
+    override fun onFeedInserted(position: Int, count: Int) {
+        AndroidUtilities.runOnUIThread {
+            if (count > 0) {
+                adapter?.notifyItemRangeInserted(position, count)
+            }
+            updateEmptyLoadingState()
+            settle()
+        }
+    }
+
+    override fun onFeedMoved(from: Int, to: Int) {
+        AndroidUtilities.runOnUIThread {
+            if (from != to) {
+                adapter?.notifyItemMoved(from, to)
             }
         }
     }

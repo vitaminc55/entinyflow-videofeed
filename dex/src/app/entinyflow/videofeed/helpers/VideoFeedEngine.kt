@@ -17,6 +17,8 @@ class VideoFeedEngine private constructor(val currentAccount: Int) : Notificatio
 
     interface Listener {
         fun onFeedUpdated(reset: Boolean)
+        fun onFeedInserted(position: Int, count: Int)
+        fun onFeedMoved(from: Int, to: Int)
         fun onFeedExhausted()
     }
 
@@ -29,6 +31,9 @@ class VideoFeedEngine private constructor(val currentAccount: Int) : Notificatio
 
     // dialogId -> next max_id cursor; absent = exhausted
     private val dialogCursors = HashMap<Long, Int>()
+    private val dialogTopIds = HashMap<Long, Int>()
+    private val dialogWrapped = HashSet<Long>()
+    private val dialogRandomJumps = HashMap<Long, Int>()
     private val dialogOrder = ArrayList<Long>()
     private val inFlight = HashSet<Long>()
     private var scanPos = 0
@@ -50,6 +55,7 @@ class VideoFeedEngine private constructor(val currentAccount: Int) : Notificatio
     private val REFILL_THRESHOLD = 25
     private val FIRST_DEAL_POOL = 600
     private val FIRST_DEAL_TIMEOUT_MS = 8000L
+    private val MAX_RANDOM_JUMPS = 4
     // cap retained candidates — the pool otherwise grows with every accepted video
     // in every scanned dialog and was a major contributor to heap exhaustion
     private val POOL_CAP = 1200
@@ -82,6 +88,9 @@ class VideoFeedEngine private constructor(val currentAccount: Int) : Notificatio
         watched.clear()
         feed.clear()
         dialogCursors.clear()
+        dialogTopIds.clear()
+        dialogWrapped.clear()
+        dialogRandomJumps.clear()
         dialogOrder.clear()
         inFlight.clear()
         scanPos = 0
@@ -92,7 +101,10 @@ class VideoFeedEngine private constructor(val currentAccount: Int) : Notificatio
             val id = dialog.id
             if (dialog.top_message == 0 || DialogObject.isEncryptedDialog(id)) continue
             if (!dialogAllowed(id, snap)) continue
-            dialogCursors[id] = Int.MAX_VALUE
+            val topId = dialog.top_message
+            dialogTopIds[id] = topId
+            // start from a random point in the dialog's history instead of always newest messages
+            dialogCursors[id] = if (topId > PAGE_SIZE * 2) rng.nextInt(topId) + 1 else Int.MAX_VALUE
             dialogOrder.add(id)
         }
         // shuffled dialog order keeps the push non-sequential across sources
@@ -203,11 +215,24 @@ class VideoFeedEngine private constructor(val currentAccount: Int) : Notificatio
         inFlight.remove(dialogId)
         pagesInFlight--
 
+        val topId = dialogTopIds[dialogId] ?: 0
         if (topReached || objects.isEmpty() || minId == Int.MAX_VALUE || minId <= 1) {
-            dialogCursors.remove(dialogId)
+            if (topId > PAGE_SIZE * 2 && dialogWrapped.add(dialogId)) {
+                // random start reached the bottom of history; wrap once to cover the newest window
+                dialogCursors[dialogId] = Int.MAX_VALUE
+            } else {
+                dialogCursors.remove(dialogId)
+            }
         } else {
-            // page older than this batch; re-queue at scan tail keeps breadth across dialogs
-            dialogCursors[dialogId] = minId
+            val jumps = dialogRandomJumps[dialogId] ?: 0
+            if (topId > PAGE_SIZE * 4 && jumps < MAX_RANDOM_JUMPS) {
+                // sample several scattered points across the dialog's history before linear paging
+                dialogRandomJumps[dialogId] = jumps + 1
+                dialogCursors[dialogId] = rng.nextInt(topId) + 1
+            } else {
+                // page older than this batch; re-queue at scan tail keeps breadth across dialogs
+                dialogCursors[dialogId] = minId
+            }
         }
 
         AndroidUtilities.runOnUIThread {
@@ -301,8 +326,13 @@ class VideoFeedEngine private constructor(val currentAccount: Int) : Notificatio
                 if (chunk.size >= FEED_CHUNK) break
             }
         }
+        val oldSize = feed.size
         feed.addAll(chunk)
-        listener?.onFeedUpdated(reset)
+        if (reset) {
+            listener?.onFeedUpdated(true)
+        } else if (chunk.isNotEmpty()) {
+            listener?.onFeedInserted(oldSize, chunk.size)
+        }
     }
 
     fun size(): Int = feed.size
@@ -323,14 +353,14 @@ class VideoFeedEngine private constructor(val currentAccount: Int) : Notificatio
             val removed = feed.removeAt(old)
             val pos = (if (old < insertPos) insertPos - 1 else insertPos).coerceIn(0, feed.size)
             feed.add(pos, removed)
-            listener?.onFeedUpdated(false)
+            listener?.onFeedMoved(old, pos)
             return pos
         }
         pool.remove(key)
         val pos = insertPos.coerceIn(0, feed.size)
         feed.add(pos, mo)
         inFeed.add(key)
-        listener?.onFeedUpdated(false)
+        listener?.onFeedInserted(pos, 1)
         return pos
     }
 

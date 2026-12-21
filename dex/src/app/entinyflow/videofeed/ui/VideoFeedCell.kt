@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.Typeface
@@ -29,6 +30,7 @@ import org.telegram.messenger.DialogObject
 import org.telegram.messenger.FileLoader
 import org.telegram.messenger.FileLog
 import org.telegram.messenger.FileStreamLoadOperation
+import org.telegram.messenger.ImageLoader
 import org.telegram.messenger.ImageLocation
 import org.telegram.messenger.MessageObject
 import org.telegram.messenger.R
@@ -595,24 +597,53 @@ class VideoFeedCell(
         if (!same) cancelDownloadPoll()
 
         val doc = mo.getDocument()
+        thumbView.animate().cancel()
+        thumbView.alpha = 1f
         if (doc != null) {
-            val thumb = FileLoader.getClosestPhotoSizeWithSize(doc.thumbs, 720)
-            if (thumb != null) {
-                thumbView.setImage(
-                    ImageLocation.getForDocument(thumb, doc), "720_1280",
-                    ImageLocation.getForDocument(doc), "b",
-                    null, null, null, 0, mo
-                )
+            val highThumb = FileLoader.getClosestPhotoSizeWithSize(doc.thumbs, 720, false, null, true)
+                ?: FileLoader.getClosestPhotoSizeWithSize(doc.thumbs, 720)
+            val smallThumb = FileLoader.getClosestPhotoSizeWithSize(doc.thumbs, 90)
+            var strippedDrawable: Drawable? = null
+            if (doc.thumbs != null) {
+                for (ps in doc.thumbs) {
+                    if (ps is TLRPC.TL_photoStrippedSize && ps.bytes != null && ps.bytes.isNotEmpty()) {
+                        try {
+                            val bmp = ImageLoader.getStrippedPhotoBitmap(ps.bytes, "b")
+                            if (bmp != null) {
+                                strippedDrawable = BitmapDrawable(context.resources, bmp)
+                            }
+                        } catch (_: Throwable) {
+                        }
+                        break
+                    }
+                }
+            }
+            val thumbLoc = if (smallThumb != null && smallThumb !== highThumb && smallThumb !is TLRPC.TL_photoStrippedSize) {
+                ImageLocation.getForDocument(smallThumb, doc)
             } else {
-                thumbView.setImage(ImageLocation.getForDocument(doc), "720_1280", null as Drawable?, mo)
+                null
+            }
+            if (highThumb != null) {
+                thumbView.setImage(
+                    ImageLocation.getForDocument(highThumb, doc), "720_1280",
+                    thumbLoc, if (thumbLoc != null) "90_90" else null,
+                    strippedDrawable, null, null, 0, mo
+                )
+            } else if (strippedDrawable != null) {
+                thumbView.setImageDrawable(strippedDrawable)
+            } else {
+                thumbView.setImageBitmap(null)
             }
             thumbView.visibility = View.VISIBLE
             val attr = videoAttr(doc)
-            val w = attr?.w ?: thumb?.w ?: 0
-            val h = attr?.h ?: thumb?.h ?: 0
+            val w = attr?.w ?: highThumb?.w ?: smallThumb?.w ?: 0
+            val h = attr?.h ?: highThumb?.h ?: smallThumb?.h ?: 0
             if (w > 0 && h > 0) {
                 aspectContainer.setAspectRatio(w.toFloat() / h.toFloat(), 0)
             }
+        } else {
+            thumbView.setImageBitmap(null)
+            thumbView.visibility = View.GONE
         }
 
         sourceLabel.text = DialogObject.getName(currentAccount, mo.getDialogId())
@@ -637,9 +668,11 @@ class VideoFeedCell(
         if (!same) {
             prepared = false
             manuallyPaused = false
+            playbackError = false
             resetZoom()
             videoPlayer?.setPlaybackSpeed(1f)
             buffering.visibility = View.GONE
+            centerPlay.setImageResource(R.drawable.ic_play)
             centerPlay.visibility = View.GONE
             playPauseButton.setImageResource(R.drawable.ic_play)
             seekBarHelper.setProgress(0f)
@@ -768,8 +801,13 @@ class VideoFeedCell(
             override fun onError(p: VideoPlayer, e: Exception) {
                 FileLog.e("VideoFeedCell playback error", e)
                 AndroidUtilities.runOnUIThread {
+                    playbackError = true
                     buffering.visibility = View.GONE
+                    thumbView.animate().cancel()
+                    thumbView.alpha = 1f
                     thumbView.visibility = View.VISIBLE
+                    centerPlay.setImageResource(R.drawable.msg_retry)
+                    centerPlay.visibility = View.VISIBLE
                     prepared = false
                 }
             }
@@ -783,8 +821,20 @@ class VideoFeedCell(
 
             override fun onRenderedFirstFrame() {
                 AndroidUtilities.runOnUIThread {
-                    thumbView.visibility = View.GONE
+                    playbackError = false
                     buffering.visibility = View.GONE
+                    centerPlay.setImageResource(R.drawable.ic_play)
+                    if (thumbView.visibility == View.VISIBLE) {
+                        thumbView.animate().cancel()
+                        thumbView.animate()
+                            .alpha(0f)
+                            .setDuration(150)
+                            .withEndAction {
+                                thumbView.visibility = View.GONE
+                                thumbView.alpha = 1f
+                            }
+                            .start()
+                    }
                 }
             }
         })
@@ -853,6 +903,7 @@ class VideoFeedCell(
         prepared = false
     }
 
+    private var playbackError = false
     private var downloadPollRunnable: Runnable? = null
     private var downloadPollTries = 0
     private var downloadWait = false
@@ -949,6 +1000,15 @@ class VideoFeedCell(
 
     fun togglePlayback() {
         val p = videoPlayer
+        if (playbackError) {
+            playbackError = false
+            prepared = false
+            centerPlay.setImageResource(R.drawable.ic_play)
+            centerPlay.visibility = View.GONE
+            buffering.visibility = View.VISIBLE
+            play()
+            return
+        }
         if (p == null || !p.isPlayerPrepared()) {
             play()
             return
@@ -1019,10 +1079,14 @@ class VideoFeedCell(
     fun onPageHidden() {
         isCurrent = false
         manuallyPaused = false
+        playbackError = false
         hideAlbumStrip()
         AndroidUtilities.cancelRunOnUIThread(hideControlsRunnable)
         if (rewinder.rewinding) rewinder.cancelRewind()
-        pause()
+        thumbView.animate().cancel()
+        thumbView.alpha = 1f
+        thumbView.visibility = View.VISIBLE
+        releasePlayer()
     }
 
     fun releasePlayer() {
